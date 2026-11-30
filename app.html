@@ -1351,6 +1351,8 @@ async function textsFromZip(data, depth){
   var rel=out.filter(function(o){ return /relat/i.test(o.name); }); if (rel.length) out=rel;
   var texts=[]; for (var i=0;i<out.length;i++) texts.push({ name:out[i].name, text:decodeBytes(await out[i].e.async('uint8array')) });
   for (i=0;i<inner.length;i++) texts=texts.concat(await textsFromZip(await inner[i].async('uint8array'), depth+1));
+  // zip com as faturas do dia por fora e o Relatório_GD num zip de dentro: fica só o relatório
+  if (!depth){ var soRel=texts.filter(function(t){ return /relat/i.test(t.name); }); if (soRel.length) texts=soRel; }
   return texts;
 }
 async function pool(items, n, fn){ var i=0; async function w(){ while(i<items.length && !state.stop){ var k=i++; await fn(items[k], k); } } var ws=[]; for (var j=0;j<n;j++) ws.push(w()); await Promise.all(ws); }
@@ -1386,6 +1388,12 @@ async function scanSource(src, node, prune, onProg){
         queue.push({ dayEnd:key, out:mine });
         return;
       }
+      // relatórios soltos numa pasta comum (ex.: Faturamento \ xml Usinas \ "Consulta_Saldo_GD SG2 05-05.zip", com 2022 e 2023):
+      // a usina e a data vêm do Relatório_GD_<instalação>_<data> que está dentro do arquivo
+      fs.forEach(function(f){
+        if ((/^consulta[_ ]?saldo/i.test(f.name) && /\.zip$/i.test(f.name)) || isRel(f.name))
+          reps.push({ key:here.concat([f.name]).join('/'), node:f, path:here, usina:null, solto:true });
+      });
       var ch=A.chooseDirs(ds.map(function(d){ return d.name; }), here, prune); skipDates+=ch.skipped.length;
       var keep={}; ch.keep.forEach(function(n){ keep[n]=1; });
       ds.forEach(function(d){
@@ -1423,7 +1431,7 @@ async function scanSource(src, node, prune, onProg){
 }
 
 // lê um relatório (ou usa o índice). Guarda TODAS as instalações do relatório no índice.
-var IDX_V='v4|';
+var IDX_V='v5|';
 async function loadReport(r, code){
   var cached=await dbGet('rep', IDX_V+r.key); // v2: zip com relatórios de várias usinas é lido só na parte da usina da pasta
   if (!r.node) return cached ? { rec:cached, from:'idx' } : null;
@@ -1440,11 +1448,13 @@ async function loadReport(r, code){
     else { parsedAll=false; if (t.text.indexOf(code)>=0){ var x=A.extractFromReport(t.text, code); extra = extra || x; } }
   });
   var usina = r.usina;
-  var gArq = (texts[0] && texts[0].name.match(/GD_(\d{9,11})/i)) || r.node.name.match(/GD_(\d{9,11})/i);
-  if (!usina && gArq) usina={ code:gArq[1], name:gArq[1] };
+  var tGD = texts.filter(function(t){ return /GD_\d{9,11}/i.test(t.name); })[0];
+  var gArq = (tGD && tGD.name.match(/GD_(\d{9,11})/i)) || r.node.name.match(/GD_(\d{9,11})/i);
+  if (!usina && gArq) usina={ code:gArq[1], name:gArq[1], soCodigo:true };
   // arquivo de outra usina guardado nesta pasta (ex.: Relatório_GD da CNO dentro da pasta da CSE1): conta para a usina do arquivo
   else if (usina && usina.code && gArq && gArq[1] !== usina.code) usina={ code:gArq[1], name:gArq[1], soCodigo:true, pastaErrada:usina.name };
-  var rec={ size:file.size, mtime:file.lastModified, path:r.path.concat([r.node.name]).join(' \\ '), usina:usina, sort:A.reportSortKey(r.path, file.lastModified), emp:A.companyOf(r.path), data:data };
+  var dArq = r.solto && tGD && tGD.name.match(/GD_\d{9,11}_(\d{8})/);
+  var rec={ size:file.size, mtime:file.lastModified, path:r.path.concat([r.node.name]).join(' \\ '), usina:usina, sort: dArq ? +dArq[1] : A.reportSortKey(r.path, file.lastModified), emp:A.companyOf(r.path), data:data };
   if (parsedAll) await dbPut('rep', IDX_V+r.key, rec);
   return { rec:rec, from:'read', extra:extra, bytes:file.size };
 }
