@@ -211,7 +211,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
       <button type="button" class="btn ghost" id="listaAtualizar">Atualizar da planilha</button>
     </div>
     <div id="lista"></div>
-    <p class="small">A lista vem das abas AUD - CANCELAMENTO OP 1, AUD - VERIFICAÇÃO e AUD - INADIMPLENTES da planilha CANCELAMENTOS E AUDITORIAS. Depois de mexer na planilha, clique em <b>Atualizar da planilha</b> (leva uns 30 segundos). Ela também se atualiza sozinha de hora em hora nos dias úteis.</p>
+    <p class="small">A lista vem das abas AUD - CANCELAMENTO OP 1, AUD - VERIFICAÇÃO e AUD - INADIMPLENTES da planilha CANCELAMENTOS E AUDITORIAS e, em <b>Saldo – Indeferimento</b>, da planilha AUDITORIAS DE SALDO – INDEFERIMENTOS (preenchida pela aba Auditoria de saldo da planilha de controle dos indeferimentos). Depois de mexer na planilha, clique em <b>Atualizar da planilha</b> (leva uns 30 segundos). Ela também se atualiza sozinha de hora em hora nos dias úteis.</p>
   </div>
 </section>
 <section id="tab-arquivo" hidden>
@@ -1661,7 +1661,7 @@ try{ var f=JSON.parse(localStorage.getItem('aud.filtros')||'null'); if (f) filtr
 try{ sessao=JSON.parse(sessionStorage.getItem('aud.sessao')||'null'); }catch(e){}
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function toast(t){ var e=$('toast'); e.textContent=t; e.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(function(){ e.hidden=true; },5000); }
-var TIPOS=[['op1','Cancelamento OP 1'],['verificacao','Verificação'],['inadimplentes','Inadimplentes']];
+var TIPOS=[['op1','Cancelamento OP 1'],['verificacao','Verificação'],['inadimplentes','Inadimplentes'],['saldo','Saldo – Indeferimento']];
 function tipoNome(t){ var x=TIPOS.filter(function(p){ return p[0]===t; })[0]; return x?x[1]:t; }
 
 /* ---------- login ---------- */
