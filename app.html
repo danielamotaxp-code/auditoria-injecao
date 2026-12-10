@@ -1108,6 +1108,22 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
     return Object.keys(by).map(function (k) { return by[k]; }).filter(function (u) { return Object.keys(u.data).length; });
   }
 
+  // Colunas que só repetem outras: um relatório sem o código da usina (ex.: "Consulta Saldo 14-07") em que todo mês com valor
+  // é igual ao de outra usina no mesmo mês é o mesmo dado lido de novo — fica fora da planilha para não somar a injeção duas vezes.
+  // Usinas com código nunca saem (se repetirem entre si, só avisa).
+  function semRepetidas(usinas) {
+    var ordem = usinas.slice().sort(function (a, b) { return (a.code ? 0 : 1) - (b.code ? 0 : 1); }), ficam = [], saem = [];
+    ordem.forEach(function (u) {
+      var ks = Object.keys(u.data).filter(function (k) { return u.data[k]; }), iguais = {};
+      var repete = !u.code && ks.length && ks.every(function (k) {
+        var v = ficam.filter(function (f) { return f.data[k] && Math.abs(f.data[k] - u.data[k]) < 1e-6; })[0];
+        if (v) iguais[v.name] = 1; return !!v;
+      });
+      if (repete) saem.push({ usina: u, iguais: Object.keys(iguais), meses: ks.map(Number).sort(function (a, b) { return a - b; }) }); else ficam.push(u);
+    });
+    return { ficam: usinas.filter(function (u) { return ficam.indexOf(u) >= 0; }), saem: saem };
+  }
+
   // data dentro do nome da pasta: "03-11", "2026-01-30", "30-08-2024", "Wegen 31-10", "xml 15-09-2022"
   function dateToken(name, ctx) {
     var s = String(name).trim().replace(/\s*([\-._])\s*/g, '$1'), m, y, mo, d, tok; // "12 - 01" vale como "12-01"
@@ -1209,7 +1225,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
     nomeBonito: nomeBonito,
     parseRelatorioAll: parseRelatorioAll,
     dateToken: dateToken, chooseDirs: chooseDirs,
-    pathContext: pathContext, companyOf: companyOf, usinaFromPath: usinaFromPath, reportSortKey: reportSortKey, mergeReports: mergeReports, looseMonth: looseMonth,
+    pathContext: pathContext, companyOf: companyOf, usinaFromPath: usinaFromPath, reportSortKey: reportSortKey, mergeReports: mergeReports, semRepetidas: semRepetidas, looseMonth: looseMonth,
     MESES: MESES, parsePeriod: parsePeriod, parseNumber: parseNumber, label: label, extractFromReport: extractFromReport,
     parseDateFolder: parseDateFolder, parseMonthFolder: parseMonthFolder, usinaCode: usinaCode, RX_USINA: RX_USINA,
     buildWorkbook: buildWorkbook, shiftFormula: shiftFormula, digits: digits
@@ -1561,6 +1577,7 @@ async function run(){
     if (fx) reports.forEach(function(r){ var d={}; for (var k in r.data){ if (+k>=fx.a && +k<=fx.b) d[k]=r.data[k]; else foraFaixa++; } r.data=d; });
     if (fx) ccReps.forEach(function(r){ var d={}; for (var k in r.cc){ if (+k>=fx.a && +k<=fx.b) d[k]=r.cc[k]; } r.cc=d; });
     var usinas=A.mergeReports(reports);
+    var rep=A.semRepetidas(usinas); usinas=rep.ficam;
     // consumo e compensação por mês: em cada usina vale o relatório mais recente; entre usinas, o maior valor (avisa se divergir)
     var porUsina={};
     ccReps.slice().sort(function(a,b){ return a.sort-b.sort; }).forEach(function(r){ var id=(r.usina&&(r.usina.code||r.usina.name))||r.path; var u=porUsina[id]||(porUsina[id]={}); for (var k in r.cc) u[k]=r.cc[k]; });
@@ -1578,6 +1595,7 @@ async function run(){
       return { kind:'ok', name:u.name, chip:ks.length+' mês(es) · '+A.label(ks[0])+' a '+A.label(ks[ks.length-1]), sub:rv.length?'valores revistos em '+rv.length+' mês(es)':'', details:det }; })
       .concat(unread.slice(0,6).map(function(x){ return { kind:'warn', name:x.where.split(' \\ ').slice(-3).join(' \\ '), chip:'código aparece, mas não li os dados', details:[x.where], snippet:x.snippet }; })));
     if (fx) note('info','Período', 'Só entraram períodos de '+(isFinite(fx.a)?A.label(fx.a):'início')+' até '+(isFinite(fx.b)?A.label(fx.b):'hoje')+'.'+(foraFaixa?' '+foraFaixa+' valor(es) de meses fora desse intervalo foram deixados de fora.':''));
+    if (rep.saem.length) note('info','Colunas repetidas fora da SOMA', rep.saem.length+' relatório(s) sem o código da usina só repetiam valores de outra usina e ficaram fora da planilha, para a injeção não ser somada duas vezes: '+rep.saem.map(function(x){ return x.usina.name+' (igual a '+x.iguais.join(' e ')+' em '+x.meses.map(function(k){ return A.label(k); }).join(', ')+')'; }).join('; ')+'.');
     // mesmo valor, nos mesmos meses, em duas usinas diferentes: quase sempre é o mesmo relatório lido duas vezes
     (function(){
       var iguais=[];
