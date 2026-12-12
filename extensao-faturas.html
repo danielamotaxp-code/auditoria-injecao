@@ -38,35 +38,32 @@ dl dd{margin:4px 0 0 0;color:var(--sub)}
 <div class="card ok"><b>Resumo rápido:</b> instale a extensão (uma vez) → deixe o sistema da SmartBen ou da WeGen aberto e logado numa aba do Chrome → rode a auditoria normalmente. O resto é automático.</div>
 
 <h2>1. Instalar a extensão (só na primeira vez)</h2>
+<p>Tudo é feito pela própria Auditoria de Injeção, no <b>passo 3 – Consumo e compensação</b>, em <b>"Como instalar a extensão"</b>. Use o <b>Google Chrome</b>.</p>
 <ol class="passos">
-  <li><b class="t">Baixe o arquivo</b>
-    <a class="btn" href="extensao-faturas.zip" download>Baixar a extensão (extensao-faturas.zip)</a><br>
-    Ele vai para a pasta <b>Downloads</b>.</li>
-  <li><b class="t">Descompacte numa pasta fixa</b>
-    Clique com o botão direito no arquivo baixado → <b>Extrair tudo…</b>. Escolha uma pasta que não vai ser apagada, por exemplo <code>Documentos\Extensões</code>. Vai aparecer a pasta <code>extensao-faturas</code> com 4 arquivos dentro.<br>
-    <b>Não apague essa pasta depois:</b> o Chrome usa a extensão direto dela.</li>
+  <li><b class="t">Salve a extensão no computador</b>
+    Clique em <b>📁 Salvar a extensão no computador</b> e escolha onde guardar (ex.: <b>Documentos</b>). A plataforma cria lá a pasta <code>plataforma-faturas</code>, já pronta, sem precisar descompactar.<br>
+    <b>Não apague essa pasta depois:</b> o Chrome usa a extensão direto dela.<br>
+    <span style="color:var(--sub)">Se o botão não funcionar: <a href="extensao-faturas.zip" download>baixe o .zip</a>, clique com o botão direito nele → <b>Extrair tudo…</b> e escolha uma pasta fixa.</span></li>
   <li><b class="t">Abra a página de extensões do Chrome</b>
-    Na barra de endereço do Chrome, digite <code>chrome://extensions</code> e aperte <kbd>Enter</kbd>.</li>
+    Clique em <b>📋 Copiar o endereço das extensões</b>, abra uma aba nova (<kbd>Ctrl</kbd> + <kbd>T</kbd>), cole (<kbd>Ctrl</kbd> + <kbd>V</kbd>) e aperte <kbd>Enter</kbd>. (O Chrome não deixa um site abrir essa página direto; por isso o botão só copia o endereço <code>chrome://extensions</code>.)</li>
   <li><b class="t">Ligue o "Modo do desenvolvedor"</b>
     É uma chavinha no <b>canto de cima, à direita</b> da página de extensões. Ao ligar, aparecem três botões novos à esquerda.</li>
   <li><b class="t">Clique em "Carregar sem compactação"</b>
-    Escolha a pasta <code>extensao-faturas</code> (a pasta, não um arquivo dentro dela) e clique em <b>Selecionar pasta</b>.</li>
-  <li><b class="t">Confira</b>
-    Deve aparecer o cartão <b>"Plataforma – Faturas SmartBen e WeGen"</b> com a chave ligada (azul). Se quiser, clique no ícone de quebra-cabeça do Chrome e fixe a extensão.</li>
-  <li><b class="t">Recarregue a Auditoria de Injeção</b>
-    Na plataforma, abra a Auditoria de Injeção e aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd>. No <b>passo 3 – Consumo e compensação</b> deve aparecer <b>"Extensão instalada (versão …)"</b>.</li>
+    Escolha a pasta <code>plataforma-faturas</code> (a pasta, não um arquivo dentro dela) e clique em <b>Selecionar pasta</b>. Deve aparecer o cartão <b>"Plataforma – Faturas SmartBen e WeGen"</b> com a chave ligada (azul).</li>
+  <li><b class="t">Volte para a auditoria e recarregue</b>
+    Aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd>. No passo 3 deve aparecer <b>"✔ Extensão instalada"</b>.</li>
 </ol>
 <div class="card aviso"><b>O Chrome pode mostrar um aviso</b> sobre "extensões no modo do desenvolvedor". É normal para extensões internas como esta: pode fechar o aviso. Não desligue o modo do desenvolvedor, senão a extensão para.</div>
 
 <h2>2. Usar no dia a dia</h2>
 <ol class="passos">
   <li><b class="t">Abra o sistema da empresa e faça login</b>
-    No mesmo Chrome, numa aba: <b>SmartBen</b> → <code>plataforma.smartben.app.br</code> · <b>WeGen</b> → <code>plataforma.wegen.app.br</code>. Entre com o seu usuário de administrador. Pode deixar a aba em qualquer tela.<br>
-    Vai auditar clientes das duas empresas? Deixe as duas abertas e logadas.</li>
+    No passo 3 da auditoria, clique em <b>Abrir o sistema da SmartBen e fazer o login</b> (ou <b>da WeGen</b>), conforme a empresa do cliente. Abre numa aba nova: entre com o seu usuário de administrador e pode deixar a aba aberta em qualquer tela.<br>
+    O passo 3 confere sozinho e mostra <b>"Pronto: o sistema da … está aberto e logado"</b>. Vai auditar clientes das duas empresas? Deixe as duas abertas e logadas.</li>
   <li><b class="t">Abra a auditoria</b>
     Pela <b>Lista de auditorias</b> (botão da auditoria do cliente) ou preenchendo os dados à mão. O período já vem de <b>01/2022 até o mês atual</b>.</li>
   <li><b class="t">Confira o passo 3</b>
-    A caixa <b>"Preencher consumo e compensação pelo sistema da empresa"</b> deve estar marcada e aparecer "Extensão instalada".</li>
+    A caixa <b>"Preencher consumo e compensação pelo sistema da empresa"</b> deve estar marcada e o quadro deve estar verde, com <b>"✔ Extensão instalada"</b> e <b>"Pronto"</b>. Se ficou amarelo, ele diz o que falta.</li>
   <li><b class="t">Rode a auditoria</b>
     Primeiro a plataforma lê os relatórios de injeção do Z:. No fim aparece <b>"Lendo as faturas no sistema da …"</b>: leva cerca de 10 segundos por cliente.</li>
   <li><b class="t">Confira os avisos</b>
@@ -111,7 +108,7 @@ dl dd{margin:4px 0 0 0;color:var(--sub)}
   <dt>"Extensão não instalada" no passo 3</dt>
   <dd>Refaça a seção 1. Se acabou de instalar, aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd>. Confira em <code>chrome://extensions</code> se a chave da extensão está ligada e se o Modo do desenvolvedor continua ligado.</dd>
   <dt>"Abra o sistema da SMARTBEN (ou WEGEN) numa aba do Chrome e faça login"</dt>
-  <dd>Não há aba do sistema aberta neste Chrome. Abra o endereço da empresa do cliente, entre e rode de novo.</dd>
+  <dd>Não há aba do sistema aberta neste Chrome. Clique em <b>Abrir o sistema da …</b> no passo 3, entre e rode de novo.</dd>
   <dt>"O sistema pediu login"</dt>
   <dd>O login expirou. Entre de novo na aba do sistema e rode a auditoria outra vez. Na fila, ela para nesse ponto; é só entrar e clicar de novo em gerar (as que já foram salvas não são refeitas).</dd>
   <dt>"A extensão foi atualizada: recarregue a página"</dt>
@@ -127,5 +124,5 @@ dl dd{margin:4px 0 0 0;color:var(--sub)}
 </dl>
 
 <h2>5. Atualizar a extensão</h2>
-<div class="card">Quando a plataforma avisar que há versão nova: baixe o arquivo de novo, descompacte <b>por cima da mesma pasta</b> (substituindo os arquivos), abra <code>chrome://extensions</code> e clique no <b>↻ (recarregar)</b> do cartão da extensão. Depois, <kbd>Ctrl</kbd> + <kbd>F5</kbd> na auditoria.</div>
+<div class="card">Quando a plataforma avisar que há versão nova: clique de novo em <b>📁 Salvar a extensão no computador</b> e escolha o <b>mesmo lugar</b> (os arquivos são substituídos), abra <code>chrome://extensions</code> e clique no <b>↻ (recarregar)</b> do cartão da extensão. Depois, <kbd>Ctrl</kbd> + <kbd>F5</kbd> na auditoria.</div>
 </main></body></html>

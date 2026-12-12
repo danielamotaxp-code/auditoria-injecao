@@ -14,7 +14,24 @@ async function abaDoSistema(base) {
   return abas[0] || null;
 }
 
+// confere, para cada empresa, se há aba do sistema aberta e se ela está logada
+async function status() {
+  var out = {};
+  for (var emp in SISTEMAS) {
+    var aba = await abaDoSistema(SISTEMAS[emp]);
+    if (!aba) { out[emp] = { aba: false, logado: false }; continue; }
+    try {
+      var r = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: async function () {
+        try { var t = await (await fetch('/Admin/FrmBuscarFaturaPorFiltro.aspx', { credentials: 'include' })).text(); return /ddlTipoBusca/.test(t) && !/type="password"/i.test(t); } catch (e) { return false; }
+      } });
+      out[emp] = { aba: true, logado: !!(r && r[0] && r[0].result) };
+    } catch (e) { out[emp] = { aba: true, logado: false, erro: String(e && e.message || e) }; }
+  }
+  return out;
+}
+
 chrome.runtime.onMessage.addListener(function (msg, sender, responder) {
+  if (msg && msg.acao === 'status') { status().then(function (s) { responder({ ok: true, sistemas: s }); }, function (e) { responder({ ok: false, erro: String(e && e.message || e) }); }); return true; }
   if (!msg || msg.acao !== 'faturas') return false;
   (async function () {
     var base = SISTEMAS[String(msg.empresa || '').toUpperCase()];
