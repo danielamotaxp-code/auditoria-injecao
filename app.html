@@ -100,6 +100,16 @@ tr.nodata td:first-child{color:var(--muted)}
 .note.info{background:var(--grid-soft)}
 .note b{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;display:block;margin-bottom:2px}
 .note.warn b{color:var(--warn)} .note.info b{color:var(--grid)}
+.gt{background:var(--grid-soft);border-radius:10px;padding:14px 16px;margin:0 0 14px}
+.gt h3{font-size:16px;margin:0 0 4px}
+.gt p{margin:0 0 10px;font-size:14px}
+.gt ul{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.gt li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gt .ic{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.gt .ic.ok{background:var(--grid);color:#fff} .gt .ic.no{background:#fff;border:2px solid var(--warn);color:var(--warn)}
+.gt li .btn{padding:4px 10px;font-size:13px;text-decoration:none}
+.gt .gt-go:disabled{opacity:.45;cursor:not-allowed}
+.gt .rodape{font-size:12.5px;color:var(--muted);margin-top:8px}
 pre.snip{white-space:pre-wrap;word-break:break-all;font-family:var(--f-mono);font-size:11.5px;max-height:220px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;margin:6px 0 0}
 .summary{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px}
 .summary span b{font-family:var(--f-mono);font-weight:500}
@@ -1781,7 +1791,8 @@ window.AudApp = {
   periodo: function(ini, fim){ $('ini').value=ini; $('fim').value=fim; check(); },
   rodar: async function(){ check(); if ($('run').disabled) return $('status').textContent; await run(); return state.out ? null : ($('status').textContent || 'não gerou a planilha'); },
   parar: function(){ state.stop=true; },
-  ccStatus: function(){ return state.ccStatus; }
+  ccStatus: function(){ return state.ccStatus; },
+  prontidao: async function(){ var ext=!!extFaturas(), sist=null; if (ext){ var r=await pedirExt('status'); sist=r&&r.sistemas||null; ccSist=sist; } return { z:!!state.root, ext:ext, sist:sist, cc:$('ccSistema').checked }; }
 };
 /* ---------- início ---------- */
 renderTable(['3000066048 - VRA','3014971324 - VGA'], [
@@ -1893,10 +1904,7 @@ function renderLista(){
   // "Gerar todas" segue o filtro escolhido: tipo (Cancelamento OP 1, Verificação, Inadimplentes, Saldo – Indeferimento ou Todas) e empresa
   var fTipo=filtros.tipo!=='todos'?filtros.tipo:null, fEmp=filtros.emp!=='todas'?filtros.emp:null, todas=filaPendentes(fEmp, fTipo);
   var qual=(fTipo?tipoNome(fTipo):'todas as listas')+(fEmp?' · '+(fEmp==='WEGEN'?'WeGen':'SmartBen'):'');
-  if (todas.length){ var tb=document.createElement('div'); tb.className='note info';
-    tb.innerHTML='<b>Gerar todas</b>'+todas.length+' auditoria(s) a fazer em <b>'+esc(qual)+'</b>, de 01/2022 até '+FILA_FIM.split('-').reverse().join('/')+'. Cada uma é salva na pasta do cliente, completa e só com a injeção. Para gerar só um tipo, escolha o tipo no filtro acima. ';
-    var tbb=document.createElement('button'); tbb.type='button'; tbb.className='btn primary-sm'; tbb.textContent='Gerar as '+todas.length+' de '+qual+' que faltam';
-    tbb.addEventListener('click', function(){ rodarFila(fEmp, fTipo); }); tb.appendChild(tbb); box.appendChild(tb); }
+  if (todas.length) box.appendChild(painelGerarTodas(todas, fEmp, fTipo, qual));
   if (!vis.length){ var e=document.createElement('p'); e.className='small'; e.textContent='Nenhuma auditoria com esses filtros.'; box.appendChild(e); return; }
   TIPOS.forEach(function(t){ ['WEGEN','SMARTBEN'].forEach(function(emp){
     var grupo=vis.filter(function(x){ return x.tipo===t[0] && x.empresa===emp; }).sort(function(a,b){ return a.numero-b.numero; });
@@ -2021,6 +2029,38 @@ function filaPainel(){
     (fila.erros.length?'<br><span class="small">Com problema: '+fila.erros.map(function(e){ return esc(e.nome+' ('+e.motivo+')'); }).join('; ')+'</span>':'')+
     ' <button type="button" class="linkbtn" id="filaParar">'+(fila.ativa?'Parar a fila':'Fechar')+'</button>';
   $('filaParar').addEventListener('click', function(){ if (fila.ativa){ fila.parar=true; App.parar(); toast('A fila para depois desta auditoria.'); } else { fila=null; filaPainel(); } });
+}
+/* painel "Gerar todas": mostra o que precisa estar pronto (pasta do Z:, extensão, sistema logado) e só libera o botão quando está tudo certo */
+var gtTimer=null;
+function painelGerarTodas(itens, emp, tipo, qual){
+  var n=itens.length, emps={}; itens.forEach(function(x){ emps[x.empresa]=1; });
+  var d=document.createElement('div'); d.className='gt';
+  d.innerHTML='<h3>Gerar todas as auditorias que faltam</h3>'+
+    '<p><b>'+n+'</b> '+(n===1?'auditoria':'auditorias')+' de <b>'+esc(qual)+'</b> ainda não '+(n===1?'foi feita':'foram feitas')+'. A plataforma faz uma de cada vez, de 01/2022 até '+FILA_FIM.split('-').reverse().join('/')+', e salva cada uma na pasta do cliente (a completa e a só com a injeção).</p>'+
+    '<ul class="gt-check"></ul>'+
+    '<button type="button" class="btn primary-sm gt-go" disabled>Gerar '+(n===1?'a auditoria':'as '+n+' auditorias')+'</button>'+
+    '<div class="rodape">Para gerar só um tipo (Cancelamento OP 1, Verificação, Inadimplentes ou Saldo – Indeferimento), escolha o tipo no filtro acima. Deixe esta aba e a do sistema abertas até terminar.</div>';
+  var ul=d.querySelector('.gt-check'), go=d.querySelector('.gt-go');
+  go.addEventListener('click', function(){ clearInterval(gtTimer); rodarFila(emp, tipo); });
+  async function conferir(){
+    if (!document.body.contains(d)){ clearInterval(gtTimer); return; }
+    if (d.offsetParent===null && ul.children.length) return; // lista escondida: confere quando voltar
+    var st=await App.prontidao(), itensCk=[];
+    itensCk.push([st.z, 'Pasta do Z: conectada', st.z?'':'<button type="button" class="btn ghost" data-gt="z">Conectar a pasta</button>']);
+    var usaCc=st.cc;
+    if (usaCc){
+      itensCk.push([st.ext, 'Extensão de faturas instalada', st.ext?'':'<button type="button" class="btn ghost" data-gt="ext">Como instalar</button>']);
+      Object.keys(emps).sort().forEach(function(e){ var x=st.sist&&st.sist[e], ok=!!(x&&x.logado), nm=e==='WEGEN'?'WeGen':'SmartBen', url=e==='WEGEN'?'https://plataforma.wegen.app.br/Admin/FrmLoginAdmin.aspx':'https://plataforma.smartben.app.br/Admin/FrmLoginAdmin.aspx';
+        itensCk.push([ok, 'Sistema da '+nm+' aberto e com login'+(x&&x.aba&&!x.logado?' (está aberto, falta entrar)':''), ok?'':'<a class="btn ghost" target="_blank" rel="noopener" href="'+url+'">Abrir o sistema da '+nm+'</a>']); });
+    }
+    ul.innerHTML=itensCk.map(function(c){ return '<li><span class="ic '+(c[0]?'ok':'no')+'">'+(c[0]?'✓':'!')+'</span><span>'+c[1]+'</span>'+c[2]+'</li>'; }).join('')+
+      (usaCc?'':'<li><span class="ic no">!</span><span>"Preencher consumo e compensação" está desmarcado na auditoria: vão sair só com a injeção.</span></li>');
+    var pronto=itensCk.every(function(c){ return c[0]; }); go.disabled=!pronto;
+    go.title=pronto?'':'Resolva os itens marcados com ! acima.';
+    ul.querySelectorAll('[data-gt]').forEach(function(b){ b.addEventListener('click', function(){ irPara('auditoria'); setTimeout(function(){ var alvo=b.dataset.gt==='z'?$('zconn'):$('ccTutorial'); if (b.dataset.gt==='ext') $('ccTutorial').open=true; alvo.scrollIntoView({ behavior:'smooth', block:'center' }); }, 150); }); });
+  }
+  clearInterval(gtTimer); setTimeout(conferir, 50); gtTimer=setInterval(conferir, 5000);
+  return d;
 }
 async function rodarFila(emp, tipo){
   if (App.rodando() || (fila&&fila.ativa)){ toast('Espere a auditoria em andamento terminar.'); return; }
