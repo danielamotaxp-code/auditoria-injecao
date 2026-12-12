@@ -1658,7 +1658,11 @@ window.AudApp = {
     state.out=null; $('dlRow').hidden=true; $('notes').innerHTML=''; check();
   },
   livre: function(){ state.exigePeriodo=false; $('perHint').textContent='Opcional. Com as datas, só as pastas desses meses são abertas e só esses períodos entram na planilha. Sem datas, procura em tudo.'; check(); },
-  out: function(){ return state.out; }, fileName: function(){ return fileName(); }, rodando: function(){ return state.running; }
+  out: function(){ return state.out; }, fileName: function(){ return fileName(); }, rodando: function(){ return state.running; },
+  // usado pela fila: põe o período, confere se dá para rodar e roda; devolve null se gerou a planilha, ou o motivo de não ter gerado
+  periodo: function(ini, fim){ $('ini').value=ini; $('fim').value=fim; check(); },
+  rodar: async function(){ check(); if ($('run').disabled) return $('status').textContent; await run(); return state.out ? null : ($('status').textContent || 'não gerou a planilha'); },
+  parar: function(){ state.stop=true; }
 };
 /* ---------- início ---------- */
 renderTable(['3000066048 - VRA','3014971324 - VGA'], [
@@ -1772,6 +1776,11 @@ function renderLista(){
     var grupo=vis.filter(function(x){ return x.tipo===t[0] && x.empresa===emp; }).sort(function(a,b){ return a.numero-b.numero; });
     if (!grupo.length) return;
     var h=document.createElement('h3'); h.className='grp'; h.textContent=t[1]+' · '+(emp==='WEGEN'?'WeGen':'SmartBen'); box.appendChild(h);
+    var pend = t[0]==='saldo' ? filaPendentes(emp).length : 0;
+    if (pend){ var fb=document.createElement('button'); fb.type='button'; fb.className='btn primary-sm'; fb.style.cssText='margin:0 0 10px';
+      fb.textContent='Gerar as '+pend+' que faltam, uma atrás da outra (01/2022 a 12/2026)';
+      fb.title='Roda cada auditoria com o período de 01/2022 a 12/2026 e salva na pasta do cliente; quando uma termina, começa a próxima. Precisa da pasta do Z: conectada.';
+      fb.addEventListener('click', function(){ rodarFila(emp); }); box.appendChild(fb); }
     var ul=document.createElement('div'); ul.className='aud-list';
     grupo.forEach(function(x){
       var d=document.createElement('div'); d.className='aud'+(x.status==='feita'?' feita':'');
@@ -1848,9 +1857,11 @@ function mostrarVinculo(){
     '. Ao terminar, a planilha é salva sozinha na pasta do cliente. <button type="button" class="linkbtn" id="desvincular">Desvincular</button>';
   $('desvincular').addEventListener('click', function(){ vinculo=null; mostrarVinculo(); App.livre&&App.livre(); });
 }
+var salvando=null;
 document.addEventListener('aud:pronto', function(){ $('salvarRow').hidden = !vinculo; $('salvarMsg').textContent = vinculo ? 'Salvando em: '+vinculo.pasta.replace(/^AUDITORIAS\//,'').split('/').join(' › ')+'…' : ''; if (vinculo) $('salvar').click(); });
-$('salvar').addEventListener('click', async function(){
-  var out=App.out(); if (!out || !vinculo) return;
+$('salvar').addEventListener('click', function(){ salvando=salvarNaPasta.call(this); });
+async function salvarNaPasta(){
+  var out=App.out(); if (!out || !vinculo) return false;
   var b=this, caminho=vinculo.pasta+'/'+App.fileName();
   b.disabled=true; b.textContent='Salvando…';
   try{
@@ -1861,9 +1872,43 @@ $('salvar').addEventListener('click', async function(){
     vinculo.status='feita'; renderLista(); arvore=null;
     $('salvarMsg').textContent='Salvo em '+vinculo.pasta.replace(/^AUDITORIAS\//,'').split('/').join(' › ')+' ('+(sha?'substituiu a anterior':'novo')+').';
     toast('Planilha salva na pasta do cliente.');
-  }catch(e){ $('salvarMsg').textContent = e.status===401 ? 'A chave de acesso expirou.' : e.status===409 ? 'O arquivo mudou enquanto salvava; clique de novo.' : 'Não consegui salvar: '+e.message; }
+    return true;
+  }catch(e){ $('salvarMsg').textContent = e.status===401 ? 'A chave de acesso expirou.' : e.status===409 ? 'O arquivo mudou enquanto salvava; clique de novo.' : 'Não consegui salvar: '+e.message; return false; }
   finally{ b.disabled=false; b.textContent='Salvar de novo'; }
-});
+}
+
+/* ---------- fila: gera uma auditoria atrás da outra (Saldo – Indeferimento) ---------- */
+var FILA_INI='2022-01', FILA_FIM='2026-12', fila=null;
+function filaPendentes(emp){ return ((registro&&registro.itens)||[]).filter(function(x){ return x.tipo==='saldo' && x.instalacao && x.status==='a_fazer' && (!emp || x.empresa===emp); }).sort(function(a,b){ return a.numero-b.numero; }); }
+function filaPainel(){
+  var p=$('filaPainel'); if (!p){ p=document.createElement('div'); p.id='filaPainel'; p.className='note info'; p.style.cssText='position:sticky;top:0;z-index:5;margin:0 0 12px'; var alvo=$('vinculo'); alvo.parentNode.insertBefore(p, alvo); }
+  if (!fila){ p.hidden=true; return; }
+  p.hidden=false;
+  var feitos=fila.ok.length+fila.erros.length;
+  p.innerHTML='<b>Fila de auditorias</b> '+(fila.ativa?'Gerando '+(feitos+1)+' de '+fila.itens.length+': '+esc(fila.atual||'')+'.':'Terminou: '+fila.ok.length+' salva(s)'+(fila.erros.length?', '+fila.erros.length+' com problema':'')+'.')+
+    ' Período de '+FILA_INI.split('-').reverse().join('/')+' a '+FILA_FIM.split('-').reverse().join('/')+'. Deixe esta aba aberta.'+
+    (fila.erros.length?'<br><span class="small">Com problema: '+fila.erros.map(function(e){ return esc(e.nome+' ('+e.motivo+')'); }).join('; ')+'</span>':'')+
+    ' <button type="button" class="linkbtn" id="filaParar">'+(fila.ativa?'Parar a fila':'Fechar')+'</button>';
+  $('filaParar').addEventListener('click', function(){ if (fila.ativa){ fila.parar=true; App.parar(); toast('A fila para depois desta auditoria.'); } else { fila=null; filaPainel(); } });
+}
+async function rodarFila(emp){
+  if (App.rodando() || (fila&&fila.ativa)){ toast('Espere a auditoria em andamento terminar.'); return; }
+  var itens=filaPendentes(emp); if (!itens.length){ toast('Não há auditorias a fazer nessa lista.'); return; }
+  fila={ itens:itens, ok:[], erros:[], ativa:true, parar:false, atual:'' };
+  irPara('auditoria'); window.scrollTo(0,0); filaPainel();
+  for (var i=0; i<itens.length && !fila.parar; i++){
+    var x=itens[i]; fila.atual=x.numero+'. '+x.nome; filaPainel();
+    vinculo=x; App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, arquivo:null }); mostrarVinculo();
+    App.periodo(FILA_INI, FILA_FIM); salvando=null;
+    var motivo=null;
+    try{ motivo=await App.rodar(); }catch(e){ motivo=e.message||String(e); }
+    if (!motivo){ var ok=salvando ? await salvando : false; if (!ok) motivo='não consegui salvar: '+$('salvarMsg').textContent; }
+    if (motivo){ fila.erros.push({ nome:x.numero+'. '+x.nome, motivo:motivo }); if (/permiss|Conecte a pasta|chave de acesso/i.test(motivo)) break; }
+    else fila.ok.push(x.numero);
+  }
+  fila.ativa=false; fila.atual=''; filaPainel(); renderLista();
+  toast('Fila terminada: '+fila.ok.length+' auditoria(s) salva(s).');
+}
 
 /* ---------- arquivo (pastas) ---------- */
 var abrirAlvo=null;
