@@ -1854,21 +1854,18 @@ function renderLista(){
   var feitas=itens.filter(function(x){ return x.status==='feita'; }).length;
   $('listaInfo').textContent = itens.length+' auditoria(s) na planilha · '+feitas+' com planilha salva · lista atualizada em '+(registro.atualizado_em? new Date(registro.atualizado_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) : '—')+'.';
   if ((registro.erros||[]).length){ var w=document.createElement('div'); w.className='note warn'; w.innerHTML='<b>Planilha</b>'+esc(registro.erros.join(' · ')); box.appendChild(w); }
-  var todas=filaPendentes();
+  // "Gerar todas" segue o filtro escolhido: tipo (Cancelamento OP 1, Verificação, Inadimplentes, Saldo – Indeferimento ou Todas) e empresa
+  var fTipo=filtros.tipo!=='todos'?filtros.tipo:null, fEmp=filtros.emp!=='todas'?filtros.emp:null, todas=filaPendentes(fEmp, fTipo);
+  var qual=(fTipo?tipoNome(fTipo):'todas as listas')+(fEmp?' · '+(fEmp==='WEGEN'?'WeGen':'SmartBen'):'');
   if (todas.length){ var tb=document.createElement('div'); tb.className='note info';
-    tb.innerHTML='<b>Gerar todas</b>'+todas.length+' auditoria(s) a fazer em todas as listas (Cancelamento OP 1, Verificação, Inadimplentes, Saldo – Indeferimento), de 01/2022 até '+FILA_FIM.split('-').reverse().join('/')+'. Cada uma é salva na pasta do cliente, completa e só com a injeção. ';
-    var tbb=document.createElement('button'); tbb.type='button'; tbb.className='btn primary-sm'; tbb.textContent='Gerar todas as '+todas.length+', uma atrás da outra';
-    tbb.addEventListener('click', function(){ rodarFila(null, null); }); tb.appendChild(tbb); box.appendChild(tb); }
+    tb.innerHTML='<b>Gerar todas</b>'+todas.length+' auditoria(s) a fazer em <b>'+esc(qual)+'</b>, de 01/2022 até '+FILA_FIM.split('-').reverse().join('/')+'. Cada uma é salva na pasta do cliente, completa e só com a injeção. Para gerar só um tipo, escolha o tipo no filtro acima. ';
+    var tbb=document.createElement('button'); tbb.type='button'; tbb.className='btn primary-sm'; tbb.textContent='Gerar as '+todas.length+' de '+qual+' que faltam';
+    tbb.addEventListener('click', function(){ rodarFila(fEmp, fTipo); }); tb.appendChild(tbb); box.appendChild(tb); }
   if (!vis.length){ var e=document.createElement('p'); e.className='small'; e.textContent='Nenhuma auditoria com esses filtros.'; box.appendChild(e); return; }
   TIPOS.forEach(function(t){ ['WEGEN','SMARTBEN'].forEach(function(emp){
     var grupo=vis.filter(function(x){ return x.tipo===t[0] && x.empresa===emp; }).sort(function(a,b){ return a.numero-b.numero; });
     if (!grupo.length) return;
     var h=document.createElement('h3'); h.className='grp'; h.textContent=t[1]+' · '+(emp==='WEGEN'?'WeGen':'SmartBen'); box.appendChild(h);
-    var pend = filaPendentes(emp, t[0]).length;
-    if (pend){ var fb=document.createElement('button'); fb.type='button'; fb.className='btn primary-sm'; fb.style.cssText='margin:0 0 10px';
-      fb.textContent='Gerar as '+pend+' que faltam desta lista, uma atrás da outra';
-      fb.title='Período de 01/2022 até o mês atual. Salva cada uma na pasta do cliente (completa e só com a injeção); quando uma termina, começa a próxima. Precisa da pasta do Z: conectada e do sistema da empresa aberto.';
-      fb.addEventListener('click', function(){ rodarFila(emp, t[0]); }); box.appendChild(fb); }
     var ul=document.createElement('div'); ul.className='aud-list';
     grupo.forEach(function(x){
       var d=document.createElement('div'); d.className='aud'+(x.status==='feita'?' feita':'');
