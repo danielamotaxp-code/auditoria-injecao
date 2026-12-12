@@ -294,7 +294,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
 <div class="prog" id="prog" hidden><div class="progress"><i id="bar"></i></div><span class="small" id="progTxt"></span></div>
 
 <section class="card" id="result" aria-labelledby="h-res">
-  <div class="card-head"><span class="num">3</span><div><h2 id="h-res">Resultado</h2><p id="resSub">Depois de rodar, aparecem aqui as usinas onde a instalação foi encontrada, a tabela por mês (injeção e consumo) e o botão para baixar a planilha.</p></div></div>
+  <div class="card-head"><span class="num">4</span><div><h2 id="h-res">Resultado</h2><p id="resSub">Depois de rodar, aparecem aqui as usinas onde a instalação foi encontrada, a tabela por mês (injeção e consumo) e o botão para baixar a planilha.</p></div></div>
   <div class="summary" id="summary" hidden></div>
   <div class="usinas" id="usinas" hidden></div>
   <span class="example-tag" id="exTag">Exemplo de como fica</span>
@@ -1569,13 +1569,17 @@ var ccSist=null, ccEspera=null;
 function nomeEmp(e){ return e==='WEGEN'?'WeGen':'SmartBen'; }
 async function mostrarExt(){
   var v=extFaturas(), el=$('ccExt'); if (!el) return;
+  var empV=(state.emp||'').toUpperCase(); $('ccAbrirSmart').hidden=empV!=='SMARTBEN'; $('ccAbrirWegen').hidden=empV!=='WEGEN';
   if (!v){ el.className='cc-status falta'; el.innerHTML='<b>Extensão não instalada.</b> Sem ela a auditoria sai só com a injeção. Abra <b>"Como instalar a extensão"</b> logo abaixo (leva 2 minutos, uma vez por computador).'; $('ccTutorial').open=true; return; }
   var r=await pedirExt('status'); ccSist=r&&r.sistemas||null;
-  var emp=(state.emp||'').toUpperCase(), linhas=[];
-  ['SMARTBEN','WEGEN'].forEach(function(e){ var x=ccSist&&ccSist[e]; linhas.push((x&&x.logado?'✔ ':'• ')+'<b>'+nomeEmp(e)+'</b>: '+(!x?'não consegui conferir':!x.aba?'sistema não está aberto':!x.logado?'aberto, mas <b>sem login</b>: entre na aba do sistema':'aberto e logado')); });
-  var pronto=ccSist&&ccSist[emp]&&ccSist[emp].logado;
+  // só o sistema da empresa do cliente (a escolhida em "Empresa do cliente", no passo 1)
+  var emp=(state.emp||'').toUpperCase(), x=ccSist&&ccSist[emp], pronto=!!(x&&x.logado);
+  $('ccAbrirSmart').hidden = emp!=='SMARTBEN' || pronto; $('ccAbrirWegen').hidden = emp!=='WEGEN' || pronto;
   el.className='cc-status '+(pronto?'ok':'falta');
-  el.innerHTML='✔ Extensão instalada (versão '+v+'). '+(pronto?'<b>Pronto:</b> o sistema da '+nomeEmp(emp)+' está aberto e logado.':'Para auditar '+nomeEmp(emp)+', clique em <b>Abrir o sistema da '+nomeEmp(emp)+'</b> e faça o login; esta página percebe sozinha.')+'<br><span class="small">'+linhas.join(' · ')+'</span>';
+  el.innerHTML='✔ Extensão instalada (versão '+v+'). '+(pronto?'<b>Pronto:</b> o sistema da '+nomeEmp(emp)+' está aberto e logado.'
+    : !x ? 'Não consegui conferir o sistema da '+nomeEmp(emp)+'. Clique em <b>Conferir de novo</b>.'
+    : x.aba ? 'O sistema da '+nomeEmp(emp)+' está aberto, mas <b>sem login</b>: entre na aba do sistema; esta página percebe sozinha.'
+    : 'Este cliente é da <b>'+nomeEmp(emp)+'</b>: clique em <b>Abrir o sistema da '+nomeEmp(emp)+'</b> e faça o login; esta página percebe sozinha.');
   $('ccTutorial').open=false;
   clearInterval(ccEspera); if (!pronto){ var fim=Date.now()+15*60000; ccEspera=setInterval(function(){ if (Date.now()>fim){ clearInterval(ccEspera); return; } mostrarExt(); }, 5000); }
 }
