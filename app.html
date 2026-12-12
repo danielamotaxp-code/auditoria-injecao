@@ -258,6 +258,22 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
   <div class="idxrow"><span class="small" id="idxInfo">Índice: carregando…</span><button type="button" class="btn ghost" id="idxClear">Limpar índice</button></div>
 </section>
 
+<section class="card" aria-labelledby="h-cc">
+  <div class="card-head"><span class="num">3</span><div><h2 id="h-cc">Consumo e compensação</h2>
+    <p>Vêm das faturas no sistema da empresa (SmartBen ou WeGen), pela extensão. Com isso a auditoria já sai completa.</p></div></div>
+  <label class="check"><input type="checkbox" id="ccSistema" checked> <span>Preencher consumo e compensação pelo sistema da empresa</span></label>
+  <p class="small" id="ccExt">Procurando a extensão…</p>
+  <details class="small" id="ccTutorial"><summary>Como instalar e usar a extensão</summary>
+    <ol>
+      <li><a href="extensao-faturas.zip" download>Baixe a extensão</a> e descompacte o arquivo numa pasta que não vai ser apagada (ex.: Documentos › Extensões › Faturas).</li>
+      <li>No Chrome, abra <b>chrome://extensions</b>, ligue o <b>Modo do desenvolvedor</b> (canto de cima, à direita) e clique em <b>Carregar sem compactação</b>. Escolha a pasta descompactada.</li>
+      <li>Recarregue esta página (Ctrl+F5). Aqui embaixo deve aparecer "Extensão instalada".</li>
+      <li>Antes de rodar, abra o sistema da empresa do cliente numa aba do mesmo Chrome e faça login: <b>plataforma.smartben.app.br</b> (SmartBen) ou <b>plataforma.wegen.app.br</b> (WeGen). Pode deixar a aba aberta em qualquer tela.</li>
+      <li>Rode a auditoria. A extensão busca as faturas da instalação (como no <b>Buscar Pix</b>), lê em cada uma a energia injetada, a adicional e, no espelho da Cemig, o consumo, e preenche a aba de saldo: <b>COMPENSAÇÃO = injetada + adicional</b>, <b>CONSUMO = consumo total da conta Cemig</b>, no mesmo mês do "Referente" da fatura. Só lê: não altera nada no sistema.</li>
+    </ol>
+  </details>
+</section>
+
 <div class="row"><button type="button" class="btn primary" id="run" disabled>Rodar auditoria</button><button type="button" class="btn ghost" id="stop" hidden>Parar</button><span class="status" id="status" role="status">Preencha os dados e conecte a pasta.</span></div>
 <div class="prog" id="prog" hidden><div class="progress"><i id="bar"></i></div><span class="small" id="progTxt"></span></div>
 
@@ -1521,6 +1537,44 @@ function elapsed(t0){ var s=Math.round((Date.now()-t0)/1000); return s<60 ? s+' 
 /* ---------- execução: uma leitura só ---------- */
 $('stop').addEventListener('click', function(){ state.stop=true; $('stop').disabled=true; setStatus('Parando…'); });
 $('run').addEventListener('click', run);
+/* ---------- consumo e compensação pelo sistema da empresa (extensão "Plataforma – Faturas SmartBen e WeGen") ---------- */
+var EXT_MIN='1.0.0', pedidosExt={};
+function extFaturas(){ return document.documentElement.getAttribute('data-ext-faturas'); }
+window.addEventListener('message', function(e){ var m=e.data; if (e.source!==window || !m || m.de!=='ext-faturas' || !m.pedido) return; var cb=pedidosExt[m.pedido]; if (cb){ delete pedidosExt[m.pedido]; cb(m); } });
+function pedirFaturas(empresa, instalacao){
+  return new Promise(function(ok){
+    var id='p'+Date.now()+Math.random().toString(36).slice(2), t=setTimeout(function(){ delete pedidosExt[id]; ok({ ok:false, erro:'O sistema demorou demais para responder.' }); }, 240000);
+    pedidosExt[id]=function(m){ clearTimeout(t); ok(m); };
+    window.postMessage({ para:'ext-faturas', acao:'faturas', pedido:id, empresa:String(empresa).toUpperCase(), instalacao:instalacao, paralelo:6 }, location.origin);
+  });
+}
+function mostrarExt(){
+  var v=extFaturas(), el=$('ccExt'); if (!el) return;
+  if (v){ el.textContent='Extensão instalada (versão '+v+'). Deixe o sistema da empresa aberto e logado numa aba do Chrome.'; $('ccTutorial').open=false; }
+  else { el.innerHTML='<b>Extensão não instalada.</b> Sem ela a auditoria sai só com a injeção. Veja abaixo como instalar.'; }
+}
+setTimeout(mostrarExt, 400); setTimeout(mostrarExt, 2000);
+var MES_NOME={ janeiro:1, fevereiro:2, marco:3, abril:4, maio:5, junho:6, julho:7, agosto:8, setembro:9, outubro:10, novembro:11, dezembro:12 };
+function chaveRef(ref){ var m=String(ref||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/([a-z]+)\s*(?:de\s*)?\/?\s*(\d{4})/); if (!m || !MES_NOME[m[1]]) return null; return (+m[2])*12+MES_NOME[m[1]]-1; }
+// uma fatura por mês: a que não foi cancelada (se houver mais de uma, a mais nova); se só houver canceladas, a mais nova delas
+function consCompDoSistema(faturas, fx){
+  var porMes={}, avisos=[], semEsp=[], soCanc=[], comIsenta=[];
+  (faturas||[]).forEach(function(f){ var k=chaveRef(f.ref); if (k==null || f.erro) return; if (fx && (k<fx.a || k>fx.b)) return; (porMes[k]=porMes[k]||[]).push(f); });
+  var cc={};
+  Object.keys(porMes).forEach(function(k){
+    var fs=porMes[k].sort(function(a,b){ return (+b.id)-(+a.id); }), boas=fs.filter(function(f){ return !/^CL|cancel/i.test(f.status||''); }), f=(boas[0]||fs[0]);
+    if (!boas.length) soCanc.push(A.label(+k));
+    var comp=(f.injetada||0)+(f.adicional||0), cons=f.consumo;
+    if (cons==null){ cons=comp+Math.max(0, f.distribuidora||0)+(f.isenta||0); semEsp.push(A.label(+k)); }
+    if (f.isenta) comIsenta.push(A.label(+k)+' ('+f.isenta+' kWh)');
+    cc[k]=[Math.round(cons*100)/100, Math.round(comp*100)/100];
+  });
+  if (semEsp.length) avisos.push('Sem espelho da conta Cemig no sistema em '+semEsp.join(', ')+': o consumo foi calculado como injetada + adicional + energia da distribuidora. Confira esses meses.');
+  if (soCanc.length) avisos.push('Só havia fatura cancelada em '+soCanc.join(', ')+'; usei a mais nova delas.');
+  if (comIsenta.length) avisos.push('Energia isenta (entra no consumo, não na compensação) em '+comIsenta.join(', ')+'.');
+  return { cc:cc, avisos:avisos, meses:Object.keys(cc).length };
+}
+
 async function run(){
   var code=A.digits($('codigo').value), t0=Date.now();
   if (state.rootIsHandle && !(await ensurePerm(state.root))){ setStatus('O navegador não deu permissão para ler a pasta. Clique em Rodar de novo e escolha "Permitir".', true); return; }
@@ -1586,7 +1640,20 @@ async function run(){
       if (!c){ consComp[k]=[u[k][0],null]; continue; }
       if (Math.abs(c[0]-u[k][0])>0.01) ccDiv.push(A.label(+k));
       c[0]=Math.max(c[0],u[k][0]); } });
-    Object.keys(consComp).forEach(function(k){ if (consComp[k][0]) consComp[k]=[null,null]; else delete consComp[k]; }); ccDiv=[];
+    consComp={}; ccDiv=[]; state.ccStatus=null;
+    if ($('ccSistema').checked){
+      if (!extFaturas()){ state.ccStatus='A extensão de faturas não está instalada neste Chrome.'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção. Veja o passo 3 para instalar.'); }
+      else {
+        setStatus('Buscando consumo e compensação no sistema da '+state.emp+'…'); prog(96, 'Lendo as faturas no sistema da '+state.emp+'…');
+        var rf=await pedirFaturas(state.emp, code);
+        if (!rf.ok){ state.ccStatus=rf.erro||'erro na extensão'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção.'); }
+        else {
+          var cx=consCompDoSistema(rf.faturas, fx); consComp=cx.cc; state.ccStatus='ok'; state.ccMeses=cx.meses;
+          note('info','Consumo e Compensação', (rf.faturas||[]).length+' fatura(s) lidas no sistema da '+state.emp+' em '+Math.round((rf.ms||0)/1000)+' s; '+cx.meses+' mês(es) preenchidos: COMPENSAÇÃO = injetada + adicional, CONSUMO = consumo total da conta Cemig, no mês do "Referente" da fatura. Valores que já estavam na planilha são mantidos.');
+          cx.avisos.forEach(function(a){ note('warn','Consumo e Compensação', a); });
+        }
+      }
+    }
     summary([['Relatórios',String(tot.files)],['Do índice',String(tot.idx)],['Abertos agora',tot.read+' ('+Math.round(tot.bytes/1048576)+' MB)'],['Com a instalação',String(reports.length)],['Usinas com dados',String(usinas.length)],['Tempo',elapsed(t0)]]);
     renderCards(usinas.map(function(u){ var ks=Object.keys(u.data).map(Number).sort(function(a,b){return a-b;});
       var det=['Relatórios com a instalação: '+u.reports]; var rv=Object.keys(u.revised);
@@ -1621,7 +1688,7 @@ async function run(){
     var vazios=out.preview.filter(function(r){ return !r.sum; }).length;
     $('resSub').textContent = out.preview.length+' meses ('+out.preview[0].label+' a '+out.preview[out.preview.length-1].label+'), '+out.columns.length+' usina(s), empresa '+state.emp+'.'+(vazios?' '+vazios+' mês(es) sem injeção ficam com 0.':'');
     out.warnings.forEach(function(w){ note('warn','Atenção', w); });
-    note('info','Consumo e Compensação', 'A planilha traz só a injeção. CONSUMO e COMPENSAÇÃO da aba "'+out.saldoSheet+'" ficam para você preencher (o que já estiver preenchido é mantido); o SALDO já tem as fórmulas e recalcula sozinho.');
+    if (state.ccStatus!=='ok') note('info','Consumo e Compensação', 'CONSUMO e COMPENSAÇÃO da aba "'+out.saldoSheet+'" ficam para você preencher (o que já estiver preenchido é mantido); o SALDO já tem as fórmulas e recalcula sozinho.');
     $('dlRow').hidden=false; $('dlMsg').textContent=fileName();
     prog(100, 'Concluído em '+elapsed(t0)+'.'); setStatus('Pronto. Confira a tabela e baixe a planilha.'); document.dispatchEvent(new CustomEvent('aud:pronto'));
   }catch(e){
@@ -1662,7 +1729,8 @@ window.AudApp = {
   // usado pela fila: põe o período, confere se dá para rodar e roda; devolve null se gerou a planilha, ou o motivo de não ter gerado
   periodo: function(ini, fim){ $('ini').value=ini; $('fim').value=fim; check(); },
   rodar: async function(){ check(); if ($('run').disabled) return $('status').textContent; await run(); return state.out ? null : ($('status').textContent || 'não gerou a planilha'); },
-  parar: function(){ state.stop=true; }
+  parar: function(){ state.stop=true; },
+  ccStatus: function(){ return state.ccStatus; }
 };
 /* ---------- início ---------- */
 renderTable(['3000066048 - VRA','3014971324 - VGA'], [
@@ -1894,6 +1962,7 @@ function filaPainel(){
 async function rodarFila(emp){
   if (App.rodando() || (fila&&fila.ativa)){ toast('Espere a auditoria em andamento terminar.'); return; }
   var itens=filaPendentes(emp); if (!itens.length){ toast('Não há auditorias a fazer nessa lista.'); return; }
+  if ($('ccSistema').checked && !document.documentElement.getAttribute('data-ext-faturas')){ toast('Instale a extensão de faturas (passo 3) ou desmarque "Preencher consumo e compensação" antes de rodar a fila.'); irPara('auditoria'); return; }
   fila={ itens:itens, ok:[], erros:[], ativa:true, parar:false, atual:'' };
   irPara('auditoria'); window.scrollTo(0,0); filaPainel();
   for (var i=0; i<itens.length && !fila.parar; i++){
@@ -1903,6 +1972,8 @@ async function rodarFila(emp){
     var motivo=null;
     try{ motivo=await App.rodar(); }catch(e){ motivo=e.message||String(e); }
     if (!motivo){ var ok=salvando ? await salvando : false; if (!ok) motivo='não consegui salvar: '+$('salvarMsg').textContent; }
+    var cst=App.ccStatus&&App.ccStatus();
+    if (!motivo && $('ccSistema').checked && cst && cst!=='ok'){ fila.erros.push({ nome:x.numero+'. '+x.nome, motivo:'salva só com a injeção: '+cst }); if (/login|Abra o sistema|não está instalada|atualizada/i.test(cst)) break; continue; }
     if (motivo){ fila.erros.push({ nome:x.numero+'. '+x.nome, motivo:motivo }); if (/permiss|Conecte a pasta|chave de acesso/i.test(motivo)) break; }
     else fila.ok.push(x.numero);
   }

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Plataforma – Faturas SmartBen e WeGen",
+  "version": "1.0.0",
+  "description": "Lê no sistema da SmartBen ou da WeGen (já logado) as faturas de uma instalação — energia injetada, adicional, da distribuidora, consumo e energia isenta do espelho da Cemig — a pedido da Auditoria de Injeção. Só lê: não altera nada no sistema.",
+  "permissions": [
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://plataforma.smartben.app.br/*",
+    "https://plataforma.wegen.app.br/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://danielamotaxp-code.github.io/*"
+      ],
+      "js": [
+        "ponte.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "icons": {
+    "128": "icone.png"
+  }
+}
