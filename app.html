@@ -284,7 +284,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
   <span class="example-tag" id="exTag">Exemplo de como fica</span>
   <div class="tbl"><table id="prev"><thead></thead><tbody></tbody></table></div>
   <div class="notes" id="notes"></div>
-  <div class="row" id="dlRow" hidden><button type="button" class="btn sun" id="dl">Baixar planilha</button><span class="small" id="dlMsg"></span></div>
+  <div class="row" id="dlRow" hidden><button type="button" class="btn sun" id="dl">Baixar planilha</button><button type="button" class="btn ghost" id="dlInj" hidden>Baixar só com a injeção</button><span class="small" id="dlMsg"></span></div>
   <div class="row" id="salvarRow" hidden><button type="button" class="btn primary-sm" id="salvar">Salvar na pasta do cliente</button><span class="small" id="salvarMsg"></span></div>
 </section>
 </div>
@@ -1683,13 +1683,19 @@ async function run(){
     if (ccDiv.length) note('warn','Consumo','Em '+ccDiv.filter(function(x,i){ return ccDiv.indexOf(x)===i; }).join(', ')+' os relatórios de usinas diferentes trazem consumos diferentes. Usei o maior; confira esses meses.');
     var out = await A.buildWorkbook({ template:tpl, company:state.emp, code:code, renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:consComp,
       usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
-    state.out=out; state.lastKey=out.months[out.months.length-1];
+    state.out=out; state.lastKey=out.months[out.months.length-1]; state.outInj=null;
+    // segunda versão, só com a injeção (consumo e compensação em branco), quando a completa trouxe dados do sistema
+    if (state.ccStatus==='ok' && Object.keys(consComp).length){
+      var tplInj = ($('base-cliente').checked && state.xlsx) ? new Uint8Array(await state.xlsx.arrayBuffer()) : Uint8Array.from(atob(MODEL_B64), function(c){ return c.charCodeAt(0); });
+      state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{},
+        usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
+    }
     renderTable(out.columns.map(function(c){ return c.name; }), out.preview);
     var vazios=out.preview.filter(function(r){ return !r.sum; }).length;
     $('resSub').textContent = out.preview.length+' meses ('+out.preview[0].label+' a '+out.preview[out.preview.length-1].label+'), '+out.columns.length+' usina(s), empresa '+state.emp+'.'+(vazios?' '+vazios+' mês(es) sem injeção ficam com 0.':'');
     out.warnings.forEach(function(w){ note('warn','Atenção', w); });
     if (state.ccStatus!=='ok') note('info','Consumo e Compensação', 'CONSUMO e COMPENSAÇÃO da aba "'+out.saldoSheet+'" ficam para você preencher (o que já estiver preenchido é mantido); o SALDO já tem as fórmulas e recalcula sozinho.');
-    $('dlRow').hidden=false; $('dlMsg').textContent=fileName();
+    $('dlRow').hidden=false; $('dlInj').hidden=!state.outInj; $('dlMsg').textContent=fileName()+(state.outInj?' e '+fileNameInj():'');
     prog(100, 'Concluído em '+elapsed(t0)+'.'); setStatus('Pronto. Confira a tabela e baixe a planilha.'); document.dispatchEvent(new CustomEvent('aud:pronto'));
   }catch(e){
     if (e){ note('warn','Parado', e.message); $('resSub').textContent='A auditoria parou antes de gerar a planilha.'; setStatus('Erro: '+e.message, true); }
@@ -1698,6 +1704,7 @@ async function run(){
   state.running=false; $('stop').hidden=true; $('run').disabled=false;
 }
 // padrão da casa: "17. AUD - Nome do Cliente.xlsx"
+function fileNameInj(){ return fileName().replace(/\.xlsx$/i,' (só injeção).xlsx'); }
 function fileName(){ var c=A.nomeBonito($('cliente').value).replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
   var nr=A.digits($('numero').value); return (nr? nr+'. ' : '')+'AUD - '+c+'.xlsx'; }
 var dlP = (window.claude && window.claude.use) ? window.claude.use('downloads') : Promise.resolve(null);
@@ -1713,19 +1720,26 @@ $('dl').addEventListener('click', async function(){
   catch(e){ $('dlMsg').textContent = e && e.code==='declined' ? 'Download cancelado.' : 'Não foi possível baixar ('+(e&&e.code||e)+').'; }
 });
 
+$('dlInj').addEventListener('click', function(){
+  if (!state.outInj) return;
+  try{ var url=URL.createObjectURL(new Blob([state.outInj.bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})), a=document.createElement('a');
+    a.href=url; a.download=fileNameInj(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 5000);
+    $('dlMsg').textContent='Baixado: '+fileNameInj()+' (pasta de Downloads).'; }catch(e){ $('dlMsg').textContent='Não foi possível baixar: '+e.message; }
+});
 /* ---------- ligação com a lista de auditorias ---------- */
 window.AudApp = {
   preencher: function(o){
     $('codigo').value=o.instalacao||''; $('cliente').value=o.nome||''; $('numero').value=o.numero||'';
     if (o.empresa) setEmp(o.empresa==='SMARTBEN'?'SmartBen':'WeGen');
-    $('ini').value=''; $('fim').value=''; state.exigePeriodo=true;
-    $('perHint').innerHTML='<b>Obrigatório.</b> Informe o mês de entrada e de saída do cliente. As datas da lista (solicitação e data final) são só o prazo para gerar a auditoria e não entram aqui.';
+    var hj=new Date(); $('ini').value='2022-01'; $('fim').value=hj.getFullYear()+'-'+String(hj.getMonth()+1).padStart(2,'0'); state.exigePeriodo=true;
+    $('perHint').innerHTML='Já vem de <b>01/2022</b> (início da empresa) até o <b>mês atual</b>. Pode mudar se precisar. As datas da lista (solicitação e data final) são só o prazo para gerar a auditoria e não entram aqui.';
     if (o.arquivo){ state.xlsx=o.arquivo; $('base-cliente').checked=true; $('clientRow').hidden=false; $('xlsxName').textContent=o.arquivo.name+' (planilha salva na pasta do cliente)'; }
     else { state.xlsx=null; $('xlsxInput').value=''; $('base-modelo').checked=true; $('clientRow').hidden=true; $('xlsxName').textContent='Nenhum arquivo escolhido'; }
     state.out=null; $('dlRow').hidden=true; $('notes').innerHTML=''; check();
   },
   livre: function(){ state.exigePeriodo=false; $('perHint').textContent='Opcional. Com as datas, só as pastas desses meses são abertas e só esses períodos entram na planilha. Sem datas, procura em tudo.'; check(); },
-  out: function(){ return state.out; }, fileName: function(){ return fileName(); }, rodando: function(){ return state.running; },
+  out: function(){ return state.out; }, fileName: function(){ return fileName(); },
+  outInj: function(){ return state.outInj; }, fileNameInj: function(){ return fileNameInj(); }, rodando: function(){ return state.running; },
   // usado pela fila: põe o período, confere se dá para rodar e roda; devolve null se gerou a planilha, ou o motivo de não ter gerado
   periodo: function(ini, fim){ $('ini').value=ini; $('fim').value=fim; check(); },
   rodar: async function(){ check(); if ($('run').disabled) return $('status').textContent; await run(); return state.out ? null : ($('status').textContent || 'não gerou a planilha'); },
@@ -1839,16 +1853,21 @@ function renderLista(){
   var feitas=itens.filter(function(x){ return x.status==='feita'; }).length;
   $('listaInfo').textContent = itens.length+' auditoria(s) na planilha · '+feitas+' com planilha salva · lista atualizada em '+(registro.atualizado_em? new Date(registro.atualizado_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) : '—')+'.';
   if ((registro.erros||[]).length){ var w=document.createElement('div'); w.className='note warn'; w.innerHTML='<b>Planilha</b>'+esc(registro.erros.join(' · ')); box.appendChild(w); }
+  var todas=filaPendentes();
+  if (todas.length){ var tb=document.createElement('div'); tb.className='note info';
+    tb.innerHTML='<b>Gerar todas</b>'+todas.length+' auditoria(s) a fazer em todas as listas (Cancelamento OP 1, Verificação, Inadimplentes, Saldo – Indeferimento), de 01/2022 até '+FILA_FIM.split('-').reverse().join('/')+'. Cada uma é salva na pasta do cliente, completa e só com a injeção. ';
+    var tbb=document.createElement('button'); tbb.type='button'; tbb.className='btn primary-sm'; tbb.textContent='Gerar todas as '+todas.length+', uma atrás da outra';
+    tbb.addEventListener('click', function(){ rodarFila(null, null); }); tb.appendChild(tbb); box.appendChild(tb); }
   if (!vis.length){ var e=document.createElement('p'); e.className='small'; e.textContent='Nenhuma auditoria com esses filtros.'; box.appendChild(e); return; }
   TIPOS.forEach(function(t){ ['WEGEN','SMARTBEN'].forEach(function(emp){
     var grupo=vis.filter(function(x){ return x.tipo===t[0] && x.empresa===emp; }).sort(function(a,b){ return a.numero-b.numero; });
     if (!grupo.length) return;
     var h=document.createElement('h3'); h.className='grp'; h.textContent=t[1]+' · '+(emp==='WEGEN'?'WeGen':'SmartBen'); box.appendChild(h);
-    var pend = t[0]==='saldo' ? filaPendentes(emp).length : 0;
+    var pend = filaPendentes(emp, t[0]).length;
     if (pend){ var fb=document.createElement('button'); fb.type='button'; fb.className='btn primary-sm'; fb.style.cssText='margin:0 0 10px';
-      fb.textContent='Gerar as '+pend+' que faltam, uma atrás da outra (01/2022 a 12/2026)';
-      fb.title='Roda cada auditoria com o período de 01/2022 a 12/2026 e salva na pasta do cliente; quando uma termina, começa a próxima. Precisa da pasta do Z: conectada.';
-      fb.addEventListener('click', function(){ rodarFila(emp); }); box.appendChild(fb); }
+      fb.textContent='Gerar as '+pend+' que faltam desta lista, uma atrás da outra';
+      fb.title='Período de 01/2022 até o mês atual. Salva cada uma na pasta do cliente (completa e só com a injeção); quando uma termina, começa a próxima. Precisa da pasta do Z: conectada e do sistema da empresa aberto.';
+      fb.addEventListener('click', function(){ rodarFila(emp, t[0]); }); box.appendChild(fb); }
     var ul=document.createElement('div'); ul.className='aud-list';
     grupo.forEach(function(x){
       var d=document.createElement('div'); d.className='aud'+(x.status==='feita'?' feita':'');
@@ -1905,7 +1924,7 @@ async function baixarArquivo(caminho){
 }
 async function fazer(x, botao, doZero){
   if (App.rodando()){ toast('Espere a auditoria em andamento terminar.'); return; }
-  var arq=null, xl=doZero ? [] : (x.arquivos||[]).filter(function(a){ return /\.xlsx$/i.test(a.nome); });
+  var arq=null, xl=doZero ? [] : (x.arquivos||[]).filter(function(a){ return /\.xlsx$/i.test(a.nome) && !/só injeção/i.test(a.nome); });
   if (xl.length){
     botao.disabled=true; botao.textContent='Abrindo a planilha salva…';
     try{ var bl=await baixarArquivo(x.pasta+'/'+xl[0].nome); arq=new File([bl], xl[0].nome, { type:bl.type }); }
@@ -1928,45 +1947,55 @@ function mostrarVinculo(){
 var salvando=null;
 document.addEventListener('aud:pronto', function(){ $('salvarRow').hidden = !vinculo; $('salvarMsg').textContent = vinculo ? 'Salvando em: '+vinculo.pasta.replace(/^AUDITORIAS\//,'').split('/').join(' › ')+'…' : ''; if (vinculo) $('salvar').click(); });
 $('salvar').addEventListener('click', function(){ salvando=salvarNaPasta.call(this); });
+async function salvarArquivo(nome, bytes){
+  var caminho=vinculo.pasta+'/'+nome, sha=null;
+  try{ sha=(await (await gh(sessao.token,'GET',conteudo(REPO_DADOS,caminho))).json()).sha; }catch(e){ if (e.status!==404) throw e; }
+  await gh(sessao.token,'PUT',conteudo(REPO_DADOS,caminho),{ message:'Auditoria salva por '+sessao.nome+': '+nome, content:bytesParaBase64(bytes), ...(sha?{sha:sha}:{}) });
+  var ar=vinculo.arquivos||(vinculo.arquivos=[]);
+  if (!ar.some(function(a){ return a.nome===nome; })) ar.push({ nome:nome, tamanho:bytes.length });
+  return !!sha;
+}
 async function salvarNaPasta(){
   var out=App.out(); if (!out || !vinculo) return false;
-  var b=this, caminho=vinculo.pasta+'/'+App.fileName();
+  var b=this, inj=App.outInj();
   b.disabled=true; b.textContent='Salvando…';
   try{
-    var sha=null; try{ sha=(await (await gh(sessao.token,'GET',conteudo(REPO_DADOS,caminho))).json()).sha; }catch(e){ if (e.status!==404) throw e; }
-    await gh(sessao.token,'PUT',conteudo(REPO_DADOS,caminho),{ message:'Auditoria salva por '+sessao.nome+': '+App.fileName(), content:bytesParaBase64(out.bytes), ...(sha?{sha:sha}:{}) });
-    var nome=App.fileName(), ar=vinculo.arquivos||(vinculo.arquivos=[]);
-    if (!ar.some(function(a){ return a.nome===nome; })) ar.push({ nome:nome, tamanho:out.bytes.length });
+    // completa (com consumo e compensação, quando vieram do sistema) e, à parte, só com a injeção
+    var sha=await salvarArquivo(App.fileName(), out.bytes);
+    if (inj) await salvarArquivo(App.fileNameInj(), inj.bytes);
     vinculo.status='feita'; renderLista(); arvore=null;
-    $('salvarMsg').textContent='Salvo em '+vinculo.pasta.replace(/^AUDITORIAS\//,'').split('/').join(' › ')+' ('+(sha?'substituiu a anterior':'novo')+').';
-    toast('Planilha salva na pasta do cliente.');
+    $('salvarMsg').textContent='Salvo em '+vinculo.pasta.replace(/^AUDITORIAS\//,'').split('/').join(' › ')+(inj?' (completa e só com a injeção)':'')+' ('+(sha?'substituiu a anterior':'novo')+').';
+    toast(inj?'As duas planilhas foram salvas na pasta do cliente.':'Planilha salva na pasta do cliente.');
     return true;
   }catch(e){ $('salvarMsg').textContent = e.status===401 ? 'A chave de acesso expirou.' : e.status===409 ? 'O arquivo mudou enquanto salvava; clique de novo.' : 'Não consegui salvar: '+e.message; return false; }
   finally{ b.disabled=false; b.textContent='Salvar de novo'; }
 }
 
 /* ---------- fila: gera uma auditoria atrás da outra (Saldo – Indeferimento) ---------- */
-var FILA_INI='2022-01', FILA_FIM='2026-12', fila=null;
-function filaPendentes(emp){ return ((registro&&registro.itens)||[]).filter(function(x){ return x.tipo==='saldo' && x.instalacao && x.status==='a_fazer' && (!emp || x.empresa===emp); }).sort(function(a,b){ return a.numero-b.numero; }); }
+// período: desde 01/2022 (início da empresa) até o mês atual
+var FILA_INI='2022-01', FILA_FIM=(function(){ var h=new Date(); return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); })(), fila=null;
+function filaPendentes(emp, tipo){ var ordem={}; TIPOS.forEach(function(t,i){ ordem[t[0]]=i; });
+  return ((registro&&registro.itens)||[]).filter(function(x){ return x.instalacao && x.status==='a_fazer' && (!emp || x.empresa===emp) && (!tipo || x.tipo===tipo); })
+    .sort(function(a,b){ return (ordem[a.tipo]-ordem[b.tipo]) || a.empresa.localeCompare(b.empresa) || a.numero-b.numero; }); }
 function filaPainel(){
   var p=$('filaPainel'); if (!p){ p=document.createElement('div'); p.id='filaPainel'; p.className='note info'; p.style.cssText='position:sticky;top:0;z-index:5;margin:0 0 12px'; var alvo=$('vinculo'); alvo.parentNode.insertBefore(p, alvo); }
   if (!fila){ p.hidden=true; return; }
   p.hidden=false;
   var feitos=fila.ok.length+fila.erros.length;
   p.innerHTML='<b>Fila de auditorias</b> '+(fila.ativa?'Gerando '+(feitos+1)+' de '+fila.itens.length+': '+esc(fila.atual||'')+'.':'Terminou: '+fila.ok.length+' salva(s)'+(fila.erros.length?', '+fila.erros.length+' com problema':'')+'.')+
-    ' Período de '+FILA_INI.split('-').reverse().join('/')+' a '+FILA_FIM.split('-').reverse().join('/')+'. Deixe esta aba aberta.'+
+    ' Período de '+FILA_INI.split('-').reverse().join('/')+' a '+FILA_FIM.split('-').reverse().join('/')+'. Deixe esta aba e a do sistema da empresa abertas.'+
     (fila.erros.length?'<br><span class="small">Com problema: '+fila.erros.map(function(e){ return esc(e.nome+' ('+e.motivo+')'); }).join('; ')+'</span>':'')+
     ' <button type="button" class="linkbtn" id="filaParar">'+(fila.ativa?'Parar a fila':'Fechar')+'</button>';
   $('filaParar').addEventListener('click', function(){ if (fila.ativa){ fila.parar=true; App.parar(); toast('A fila para depois desta auditoria.'); } else { fila=null; filaPainel(); } });
 }
-async function rodarFila(emp){
+async function rodarFila(emp, tipo){
   if (App.rodando() || (fila&&fila.ativa)){ toast('Espere a auditoria em andamento terminar.'); return; }
-  var itens=filaPendentes(emp); if (!itens.length){ toast('Não há auditorias a fazer nessa lista.'); return; }
+  var itens=filaPendentes(emp, tipo); if (!itens.length){ toast('Não há auditorias a fazer nessa lista.'); return; }
   if ($('ccSistema').checked && !document.documentElement.getAttribute('data-ext-faturas')){ toast('Instale a extensão de faturas (passo 3) ou desmarque "Preencher consumo e compensação" antes de rodar a fila.'); irPara('auditoria'); return; }
   fila={ itens:itens, ok:[], erros:[], ativa:true, parar:false, atual:'' };
   irPara('auditoria'); window.scrollTo(0,0); filaPainel();
   for (var i=0; i<itens.length && !fila.parar; i++){
-    var x=itens[i]; fila.atual=x.numero+'. '+x.nome; filaPainel();
+    var x=itens[i]; fila.atual=x.numero+'. '+x.nome+' ('+tipoNome(x.tipo)+', '+(x.empresa==='WEGEN'?'WeGen':'SmartBen')+')'; filaPainel();
     vinculo=x; App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, arquivo:null }); mostrarVinculo();
     App.periodo(FILA_INI, FILA_FIM); salvando=null;
     var motivo=null;
