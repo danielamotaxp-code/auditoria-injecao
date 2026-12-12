@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Extensão de faturas – passo a passo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Public+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--ink:#14261c;--sub:#4d5e54;--line:#d7e0da;--bg:#f6f8f6;--card:#fff;--verde:#1f7a46;--verde-cl:#e7f3ec;--alerta:#8a4b07;--alerta-cl:#fdf1e2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Public Sans',system-ui,sans-serif;font-size:16px;line-height:1.6}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1,h2,h3{font-family:'Archivo',system-ui,sans-serif;line-height:1.2;margin:0}
+h1{font-size:30px;margin-bottom:8px}
+h2{font-size:21px;margin:36px 0 12px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:20px 0 6px}
+p.lead{color:var(--sub);font-size:17px;margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:12px 0}
+ol.passos{counter-reset:p;list-style:none;padding:0;margin:0}
+ol.passos>li{counter-increment:p;position:relative;padding:14px 16px 14px 60px;background:var(--card);border:1px solid var(--line);border-radius:10px;margin:10px 0}
+ol.passos>li::before{content:counter(p);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--verde);color:#fff;font:700 15px/30px 'Archivo',sans-serif;text-align:center}
+ol.passos>li b.t{display:block;font-family:'Archivo',sans-serif;font-size:16px;margin-bottom:2px}
+code,kbd{font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#eef2ef;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.ok{background:var(--verde-cl);border-color:#bfdccb}
+.aviso{background:var(--alerta-cl);border-color:#f1d3ac;color:var(--alerta)}
+.btn{display:inline-block;background:var(--verde);color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:8px;margin:6px 0}
+.btn:focus-visible,a:focus-visible{outline:3px solid #f2b84b;outline-offset:2px}
+table{width:100%;border-collapse:collapse;margin:8px 0;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;font-size:15px}
+th{background:#eef2ef;font-weight:600}
+dl dt{font-weight:600;margin-top:14px}
+dl dd{margin:4px 0 0 0;color:var(--sub)}
+@media print{body{background:#fff}.btn{display:none}}
+</style></head>
+<body><main>
+<h1>Extensão de faturas: passo a passo</h1>
+<p class="lead">Com a extensão <b>"Plataforma – Faturas SmartBen e WeGen"</b>, a Auditoria de Injeção sai completa: além da injeção, já vem com o <b>consumo</b> e a <b>compensação</b> de cada mês, lidos das faturas no sistema da empresa. Instala uma vez só, em cada computador.</p>
+
+<div class="card ok"><b>Resumo rápido:</b> instale a extensão (uma vez) → deixe o sistema da SmartBen ou da WeGen aberto e logado numa aba do Chrome → rode a auditoria normalmente. O resto é automático.</div>
+
+<h2>1. Instalar a extensão (só na primeira vez)</h2>
+<ol class="passos">
+  <li><b class="t">Baixe o arquivo</b>
+    <a class="btn" href="extensao-faturas.zip" download>Baixar a extensão (extensao-faturas.zip)</a><br>
+    Ele vai para a pasta <b>Downloads</b>.</li>
+  <li><b class="t">Descompacte numa pasta fixa</b>
+    Clique com o botão direito no arquivo baixado → <b>Extrair tudo…</b>. Escolha uma pasta que não vai ser apagada, por exemplo <code>Documentos\Extensões</code>. Vai aparecer a pasta <code>extensao-faturas</code> com 4 arquivos dentro.<br>
+    <b>Não apague essa pasta depois:</b> o Chrome usa a extensão direto dela.</li>
+  <li><b class="t">Abra a página de extensões do Chrome</b>
+    Na barra de endereço do Chrome, digite <code>chrome://extensions</code> e aperte <kbd>Enter</kbd>.</li>
+  <li><b class="t">Ligue o "Modo do desenvolvedor"</b>
+    É uma chavinha no <b>canto de cima, à direita</b> da página de extensões. Ao ligar, aparecem três botões novos à esquerda.</li>
+  <li><b class="t">Clique em "Carregar sem compactação"</b>
+    Escolha a pasta <code>extensao-faturas</code> (a pasta, não um arquivo dentro dela) e clique em <b>Selecionar pasta</b>.</li>
+  <li><b class="t">Confira</b>
+    Deve aparecer o cartão <b>"Plataforma – Faturas SmartBen e WeGen"</b> com a chave ligada (azul). Se quiser, clique no ícone de quebra-cabeça do Chrome e fixe a extensão.</li>
+  <li><b class="t">Recarregue a Auditoria de Injeção</b>
+    Na plataforma, abra a Auditoria de Injeção e aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd>. No <b>passo 3 – Consumo e compensação</b> deve aparecer <b>"Extensão instalada (versão …)"</b>.</li>
+</ol>
+<div class="card aviso"><b>O Chrome pode mostrar um aviso</b> sobre "extensões no modo do desenvolvedor". É normal para extensões internas como esta: pode fechar o aviso. Não desligue o modo do desenvolvedor, senão a extensão para.</div>
+
+<h2>2. Usar no dia a dia</h2>
+<ol class="passos">
+  <li><b class="t">Abra o sistema da empresa e faça login</b>
+    No mesmo Chrome, numa aba: <b>SmartBen</b> → <code>plataforma.smartben.app.br</code> · <b>WeGen</b> → <code>plataforma.wegen.app.br</code>. Entre com o seu usuário de administrador. Pode deixar a aba em qualquer tela.<br>
+    Vai auditar clientes das duas empresas? Deixe as duas abertas e logadas.</li>
+  <li><b class="t">Abra a auditoria</b>
+    Pela <b>Lista de auditorias</b> (botão da auditoria do cliente) ou preenchendo os dados à mão. O período já vem de <b>01/2022 até o mês atual</b>.</li>
+  <li><b class="t">Confira o passo 3</b>
+    A caixa <b>"Preencher consumo e compensação pelo sistema da empresa"</b> deve estar marcada e aparecer "Extensão instalada".</li>
+  <li><b class="t">Rode a auditoria</b>
+    Primeiro a plataforma lê os relatórios de injeção do Z:. No fim aparece <b>"Lendo as faturas no sistema da …"</b>: leva cerca de 10 segundos por cliente.</li>
+  <li><b class="t">Confira os avisos</b>
+    Em <b>Resultado</b>, a nota <b>"Consumo e Compensação"</b> diz quantas faturas foram lidas e quantos meses foram preenchidos. Avisos em amarelo mostram meses para conferir (veja a seção 4).</li>
+  <li><b class="t">Duas planilhas salvas</b>
+    Na pasta do cliente ficam:<br>
+    · <code>N. AUD - Nome.xlsx</code> → <b>completa</b> (injeção, consumo e compensação);<br>
+    · <code>N. AUD - Nome (só injeção).xlsx</code> → só a injeção, com consumo e compensação em branco.<br>
+    Também dá para baixar as duas pelos botões <b>Baixar planilha</b> e <b>Baixar só com a injeção</b>.</li>
+</ol>
+
+<h3>Gerar várias de uma vez</h3>
+<div class="card">Na <b>Lista de auditorias</b>:
+  <ul>
+    <li><b>Gerar todas as N, uma atrás da outra</b> (no topo) → todas as auditorias a fazer de todas as listas: Cancelamento OP 1, Verificação, Inadimplentes e Saldo – Indeferimento.</li>
+    <li><b>Gerar as N que faltam desta lista</b> (em cada grupo) → só daquela lista e empresa.</li>
+  </ul>
+  Antes: conecte a pasta do Z: (passo 2 da auditoria), deixe o sistema da SmartBen e/ou da WeGen logado e mantenha o computador ligado. Um quadro no topo mostra qual está sendo gerada e quais tiveram problema. <b>Parar a fila</b> encerra depois da auditoria em andamento.</div>
+
+<h2>3. Como a extensão funciona</h2>
+<p>A extensão faz, sozinha e em segundo plano, o mesmo caminho que vocês fazem à mão:</p>
+<ol>
+  <li><b>Área pix → Buscar Pix</b>, busca por <b>Nº Instalação</b> → lista de todas as faturas do cliente;</li>
+  <li>abre o <b>detalhe de cada fatura</b> → <b>Energia Injetada</b>, <b>Energia Adicional</b> e <b>Energia Distribuidora</b>;</li>
+  <li>abre o <b>espelho da conta Cemig</b> → <b>Consumo kWh</b> e, se houver, <b>Energia isenta</b>.</li>
+</ol>
+<table>
+  <tr><th>Na planilha</th><th>De onde vem</th></tr>
+  <tr><td><b>COMPENSAÇÃO</b></td><td>Energia Injetada + Energia Adicional (energia da cooperativa)</td></tr>
+  <tr><td><b>CONSUMO</b></td><td>Consumo kWh da conta Cemig (consumo total = cooperativa + Cemig + energia isenta)</td></tr>
+  <tr><td><b>Mês</b></td><td>O mesmo do "Referente" da fatura</td></tr>
+  <tr><td><b>SALDO</b></td><td>Fórmulas da planilha (injeção − compensação + saldo anterior), recalcula sozinho</td></tr>
+</table>
+<ul>
+  <li>Se houver <b>mais de uma fatura no mesmo mês</b>, vale a que <b>não foi cancelada</b> (a mais nova). Se só houver canceladas, vale a mais nova delas.</li>
+  <li>Valores que <b>já estavam na planilha</b> (quando a auditoria parte de uma planilha salva) <b>não são trocados</b>; a plataforma avisa se forem diferentes.</li>
+  <li>A extensão <b>só lê</b>. Ela não clica em botões que alteram o sistema, não gera boleto, não envia e-mail nem WhatsApp. Usa o login que já está aberto no Chrome; ninguém digita senha nela.</li>
+</ul>
+
+<h2>4. Problemas comuns</h2>
+<dl>
+  <dt>"Extensão não instalada" no passo 3</dt>
+  <dd>Refaça a seção 1. Se acabou de instalar, aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd>. Confira em <code>chrome://extensions</code> se a chave da extensão está ligada e se o Modo do desenvolvedor continua ligado.</dd>
+  <dt>"Abra o sistema da SMARTBEN (ou WEGEN) numa aba do Chrome e faça login"</dt>
+  <dd>Não há aba do sistema aberta neste Chrome. Abra o endereço da empresa do cliente, entre e rode de novo.</dd>
+  <dt>"O sistema pediu login"</dt>
+  <dd>O login expirou. Entre de novo na aba do sistema e rode a auditoria outra vez. Na fila, ela para nesse ponto; é só entrar e clicar de novo em gerar (as que já foram salvas não são refeitas).</dd>
+  <dt>"A extensão foi atualizada: recarregue a página"</dt>
+  <dd>Aperte <kbd>Ctrl</kbd> + <kbd>F5</kbd> na Auditoria de Injeção.</dd>
+  <dt>Aviso "Sem espelho da conta Cemig em …"</dt>
+  <dd>Nesses meses o sistema não tem o espelho (acontece em faturas antigas de 2022). O consumo foi calculado como injetada + adicional + distribuidora. Confira na fatura.</dd>
+  <dt>Aviso "Só havia fatura cancelada em …"</dt>
+  <dd>Normal para cliente que saiu ou teve custo de disponibilidade: a compensação fica 0 e o consumo vem da conta Cemig. Confira se faz sentido.</dd>
+  <dt>Aviso "Energia isenta em …"</dt>
+  <dd>Energia do próprio cliente: entra no consumo, não na compensação. Só informativo.</dd>
+  <dt>Saiu só a planilha com a injeção</dt>
+  <dd>A leitura do sistema falhou (veja o aviso em Resultado). Resolva o motivo e rode de novo: a completa é salva por cima.</dd>
+</dl>
+
+<h2>5. Atualizar a extensão</h2>
+<div class="card">Quando a plataforma avisar que há versão nova: baixe o arquivo de novo, descompacte <b>por cima da mesma pasta</b> (substituindo os arquivos), abra <code>chrome://extensions</code> e clique no <b>↻ (recarregar)</b> do cartão da extensão. Depois, <kbd>Ctrl</kbd> + <kbd>F5</kbd> na auditoria.</div>
+</main></body></html>
