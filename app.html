@@ -267,6 +267,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
   <div class="srcs" id="srcs"></div>
   <label class="check"><input type="checkbox" id="prune" checked> <span>Em cada mês, ler só a pasta do último dia (a mais completa). Desmarque para ler todos os dias, bem mais lento.</span></label>
   <div class="idxrow"><span class="small" id="idxInfo">Índice: carregando…</span><button type="button" class="btn ghost" id="idxClear">Limpar índice</button></div>
+  <div class="idxrow"><span class="small" id="bancoInfo">Banco compartilhado: entre na plataforma para usar.</span><button type="button" class="btn ghost" id="bancoEnviar" hidden>Enviar meu índice ao banco</button></div>
 </section>
 
 <section class="card" aria-labelledby="h-cc">
@@ -1335,7 +1336,101 @@ async function dbClear(store){ try{ var d=await idb(); await new Promise(functio
 async function idxInfo(){ var n=await dbCount('rep'); $('idxInfo').textContent = n ? 'Índice: '+n+' relatório(s) já lidos guardados neste navegador. Auditorias seguintes usam o índice e só abrem relatórios novos.' : 'Índice vazio: a primeira auditoria lê todos os relatórios e monta o índice (é a mais demorada).'; }
 $('idxClear').addEventListener('click', async function(){ if (state.running) return;
   if (this.dataset.c!=='1'){ this.dataset.c='1'; this.textContent='Clique de novo para apagar o índice'; var b=this; setTimeout(function(){ b.dataset.c=''; b.textContent='Limpar índice'; },4000); return; }
-  this.dataset.c=''; this.textContent='Limpar índice'; await dbClear('rep'); await dbClear('month'); idxInfo(); });
+  this.dataset.c=''; this.textContent='Limpar índice'; await dbClear('rep'); await dbClear('month'); await dbPut('h','bancoSha',null); idxInfo(); });
+
+/* ---------- banco compartilhado do índice (repositório auditoria-dados, pasta INDICE) ----------
+   Um arquivo por empresa e mês: INDICE/<empresa>/<AAAA-MM>.json.gz = { v, reps:{ caminho: relatório lido }, meses:{ pasta do dia: lista } }.
+   Antes de cada auditoria baixa só os arquivos que mudaram (compara o sha); depois envia o que esta auditoria leu de novo. */
+var BANCO={ token:null, novos:{}, novosMes:{}, ok:null, n:null };
+var BANCO_DIR='INDICE', BANCO_REPO='/repos/danielamotaxp-code/auditoria-dados';
+function bancoShard(key){ var p=key.split('/'), c=A.pathContext(p), e=(A.companyOf(p)||'geral').toLowerCase();
+  return e+'/'+(c.y ? c.y+'-'+String(c.m||0).padStart(2,'0') : 'sem-data'); }
+async function bancoGh(met, rota, corpo, raw){
+  var r=await fetch('https://api.github.com'+BANCO_REPO+rota, { method:met, cache:'no-store', headers:Object.assign({ Authorization:'Bearer '+BANCO.token, Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' }, corpo?{ 'Content-Type':'application/json' }:{}), body: corpo?JSON.stringify(corpo):undefined });
+  if (!r.ok){ var e=new Error('GitHub '+r.status); e.status=r.status; throw e; } return r; }
+async function gz(obj){ var cs=new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(cs).arrayBuffer()); }
+async function ungz(buf){ var ds=new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')); return JSON.parse(await new Response(ds).text()); }
+function b64de(u8){ var s='', i; for (i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null, u8.subarray(i,i+0x8000)); return btoa(s); }
+// lista os arquivos do banco: { 'smartben/2024-03': { sha, size } }
+async function bancoLista(){
+  var out={}, top;
+  try{ top=await (await bancoGh('GET','/contents/'+BANCO_DIR)).json(); }catch(e){ if (e.status===404) return out; throw e; }
+  for (var i=0;i<top.length;i++){ if (top[i].type!=='dir') continue;
+    var t=await (await bancoGh('GET','/git/trees/'+top[i].sha)).json();
+    (t.tree||[]).forEach(function(f){ if (f.type==='blob' && /\.json\.gz$/.test(f.path)) out[top[i].name+'/'+f.path.replace(/\.json\.gz$/,'')]={ sha:f.sha, size:f.size }; }); }
+  return out;
+}
+async function bancoLer(sha){ return ungz(new Uint8Array(await (await bancoGh('GET','/git/blobs/'+sha, null, true)).arrayBuffer())); }
+function shardNoPeriodo(id, emp, fx){
+  var p=id.split('/'); if (emp && p[0]!==emp.toLowerCase() && p[0]!=='geral') return false;
+  var m=p[1].match(/^(\d{4})-(\d{2})$/); if (!m || !fx) return true;
+  var y=+m[1], mm=+m[2]; if (!mm) return y>=Math.floor(fx.a/12) && y<=Math.floor(fx.b/12);
+  var k=y*12+mm-1; return k>=fx.a-1 && k<=fx.b+1;
+}
+// baixa para o índice deste navegador os arquivos do banco que mudaram (só da empresa e do período)
+async function bancoBaixar(emp, fx, onProg){
+  if (!BANCO.token) return { off:true };
+  var lista=await bancoLista(), vistos=(await dbGet('h','bancoSha'))||{}, ids=Object.keys(lista).filter(function(id){ return shardNoPeriodo(id, emp, fx) && vistos[id]!==lista[id].sha; }), n=0, reps=0;
+  for (var i=0;i<ids.length && !state.stop;i++){
+    var id=ids[i]; if (onProg) onProg('Banco compartilhado: baixando '+(i+1)+' de '+ids.length+' ('+id+')');
+    var j=await bancoLer(lista[id].sha); if (j.v && j.v!==IDX_V) continue;
+    var d=await idb();
+    await new Promise(function(res){ var t=d.transaction(['rep','month'],'readwrite'), sr=t.objectStore('rep'), sm=t.objectStore('month');
+      Object.keys(j.reps||{}).forEach(function(k){ sr.put(j.reps[k], IDX_V+k); reps++; });
+      Object.keys(j.meses||{}).forEach(function(k){ sm.put(j.meses[k], IDX_V+k); });
+      t.oncomplete=res; t.onerror=res; t.onabort=res; });
+    vistos[id]=lista[id].sha; n++;
+  }
+  await dbPut('h','bancoSha',vistos);
+  var tot=0; Object.keys(lista).forEach(function(id){ tot+=lista[id].size; });
+  BANCO.ok=true; BANCO.n=Object.keys(lista).length; bancoInfo(Object.keys(lista).length+' arquivo(s), '+Math.round(tot/1048576)+' MB');
+  return { arquivos:n, reps:reps };
+}
+// envia ao banco o que foi lido de novo (junta com o que já estiver lá; se outra pessoa salvou ao mesmo tempo, tenta de novo)
+async function bancoEnviar(onProg){
+  if (!BANCO.token) return { off:true };
+  var grupos={};
+  Object.keys(BANCO.novos).forEach(function(k){ var id=bancoShard(k); (grupos[id]=grupos[id]||{ reps:{}, meses:{} }).reps[k]=BANCO.novos[k]; });
+  Object.keys(BANCO.novosMes).forEach(function(k){ var id=bancoShard(k); (grupos[id]=grupos[id]||{ reps:{}, meses:{} }).meses[k]=BANCO.novosMes[k]; });
+  var ids=Object.keys(grupos), vistos=(await dbGet('h','bancoSha'))||{}, enviados=0, falhas=[];
+  for (var i=0;i<ids.length;i++){
+    var id=ids[i], cam=BANCO_DIR+'/'+id+'.json.gz', g=grupos[id];
+    if (onProg) onProg('Banco compartilhado: enviando '+(i+1)+' de '+ids.length+' ('+id+')');
+    for (var tent=0; tent<3; tent++){
+      try{
+        var atual=null, sha=null;
+        try{ var info=await (await bancoGh('GET','/contents/'+cam.split('/').map(encodeURIComponent).join('/'))).json(); sha=info.sha; atual=await bancoLer(info.sha); }catch(e){ if (e.status!==404) throw e; }
+        var j=(atual && atual.v===IDX_V) ? atual : { v:IDX_V, reps:{}, meses:{} };
+        Object.assign(j.reps, g.reps); Object.assign(j.meses, g.meses); j.at=Date.now();
+        var r=await (await bancoGh('PUT','/contents/'+cam.split('/').map(encodeURIComponent).join('/'), Object.assign({ message:'Índice: '+id+' (+'+Object.keys(g.reps).length+' relatório(s))', content:b64de(await gz(j)) }, sha?{ sha:sha }:{}))).json();
+        vistos[id]=r.content && r.content.sha; enviados++;
+        Object.keys(g.reps).forEach(function(k){ delete BANCO.novos[k]; }); Object.keys(g.meses).forEach(function(k){ delete BANCO.novosMes[k]; });
+        break;
+      }catch(e){ if ((e.status===409 || e.status===422) && tent<2) continue; falhas.push(id+' ('+(e.status||e.message)+')'); break; }
+    }
+  }
+  await dbPut('h','bancoSha',vistos);
+  return { enviados:enviados, falhas:falhas };
+}
+function bancoInfo(txt){ var el=$('bancoInfo'); if (!el) return;
+  el.textContent = !BANCO.token ? 'Banco compartilhado: entre na plataforma para usar.' : 'Banco compartilhado (todas as pessoas usam o mesmo): '+(txt||'conectado')+'. Antes de cada auditoria baixa o que mudou; depois envia os relatórios novos.';
+  $('bancoEnviar').hidden=!BANCO.token; }
+// manda tudo o que já está no índice deste navegador (para alimentar o banco pela primeira vez)
+$('bancoEnviar').addEventListener('click', async function(){
+  var b=this; if (state.running || !BANCO.token) return;
+  if (b.dataset.c!=='1'){ b.dataset.c='1'; b.textContent='Clique de novo para enviar'; setTimeout(function(){ b.dataset.c=''; b.textContent='Enviar meu índice ao banco'; },4000); return; }
+  b.dataset.c=''; b.disabled=true;
+  try{
+    var d=await idb();
+    await new Promise(function(res){ var t=d.transaction(['rep','month']);
+      t.objectStore('rep').openCursor().onsuccess=function(ev){ var c=ev.target.result; if (!c) return; var k=String(c.key); if (k.indexOf(IDX_V)===0) BANCO.novos[k.slice(IDX_V.length)]=c.value; c.continue(); };
+      t.objectStore('month').openCursor().onsuccess=function(ev){ var c=ev.target.result; if (!c) return; var k=String(c.key); if (k.indexOf(IDX_V)===0) BANCO.novosMes[k.slice(IDX_V.length)]=c.value; c.continue(); };
+      t.oncomplete=res; t.onerror=res; });
+    var r=await bancoEnviar(function(t){ b.textContent=t; });
+    bancoInfo(r.enviados+' arquivo(s) enviados'+(r.falhas.length?'; não foram: '+r.falhas.join(', '):''));
+  }catch(e){ bancoInfo('erro ao enviar ('+e.message+')'); }
+  b.disabled=false; b.textContent='Enviar meu índice ao banco';
+});
 
 /* ---------- pastas: acesso direto (handle) ou arrastar (entry) ---------- */
 function handleNode(h){ return { name:h.name, isDir:h.kind==='directory',
@@ -1545,7 +1640,7 @@ async function loadReport(r, code){
   else if (usina && usina.code && gArq && gArq[1] !== usina.code) usina={ code:gArq[1], name:gArq[1], soCodigo:true, pastaErrada:usina.name };
   var dArq = r.solto && tGD && tGD.name.match(/GD_\d{9,11}_(\d{8})/);
   var rec={ size:file.size, mtime:file.lastModified, path:r.path.concat([r.node.name]).join(' \\ '), usina:usina, sort: dArq ? +dArq[1] : A.reportSortKey(r.path, file.lastModified), emp:A.companyOf(r.path), data:data };
-  if (parsedAll) await dbPut('rep', IDX_V+r.key, rec);
+  if (parsedAll){ await dbPut('rep', IDX_V+r.key, rec); BANCO.novos[r.key]=rec; }
   return { rec:rec, from:'read', extra:extra, bytes:file.size };
 }
 
@@ -1725,6 +1820,8 @@ async function run(){
   $('prev').tHead.innerHTML=''; $('prev').tBodies[0].innerHTML=''; state.out=null; renderSrcs();
   $('resSub').textContent='Lendo…'; setStatus('Rodando…');
   try{
+    if (BANCO.token){ try{ var bx=await bancoBaixar(state.emp, faixa(), function(t){ prog(null, t); }); if (bx.reps) note('info','Banco compartilhado', bx.reps+' relatório(s) que outras pessoas já leram vieram do banco ('+bx.arquivos+' arquivo(s) atualizados).'); }
+      catch(e){ note('warn','Banco compartilhado','Não consegui baixar o banco ('+e.message+'). Segui com o índice deste navegador.'); } }
     var root=rootNode(), kids=await root.list(), prune=$('prune').checked;
     var srcNodes=SOURCES.map(function(s){ return { s:s, node:kids.filter(function(k){ return k.isDir && s.match(k.name); })[0] || null }; });
     if (!srcNodes.some(function(x){ return x.node; })) srcNodes=[{ s:{ id:'root', title:root.name }, node:root }];
@@ -1763,12 +1860,17 @@ async function run(){
           prog(done/reps.length*100, sx.s.title+' · '+done+' de '+reps.length+' relatório(s) ('+fromIdx+' do índice, '+read+' abertos, '+Math.round(tot.bytes/1048576)+' MB) · falta ~'+(rest>90?Math.round(rest/60)+' min':rest+' s')); }
       });
       // guarda a lista de relatórios de cada dia de mês fechado (próximas auditorias pulam a listagem)
-      if (!state.stop) for (var dk in sc.days){ var arr=sc.days[dk]; if (arr.length && mesFechado(dk.split('/'))) await dbPut('month', IDX_V+dk, { at:Date.now(), reps:arr.map(function(r){ return { key:r.key, path:r.path, usina:r.usina }; }) }); }
+      if (!state.stop) for (var dk in sc.days){ var arr=sc.days[dk]; if (arr.length && mesFechado(dk.split('/'))) { var mv={ at:Date.now(), reps:arr.map(function(r){ return { key:r.key, path:r.path, usina:r.usina }; }) }; if (!(await dbGet('month', IDX_V+dk))) BANCO.novosMes[dk]=mv; await dbPut('month', IDX_V+dk, mv); } }
       tot.files+=reps.length; tot.read+=read; tot.idx+=fromIdx;
       setSrc(sid, [comInst?'ok':'off', comInst ? 'instalação em '+comInst+' relatório(s)' : 'sem a instalação'],
         reps.length+' relatório(s): '+fromIdx+' do índice, '+read+' abertos · '+(sc.cachedMonths?sc.cachedMonths+' dia(s) de mês fechado sem reabrir pastas · ':'')+(sc.skipEmp?sc.skipEmp+' pasta(s) da outra empresa puladas · ':'')+(sc.skipPer?sc.skipPer+' pasta(s) fora do período puladas · ':'')+sc.skipDates+' pasta(s) de outros dias puladas · '+elapsed(t1));
     }
     idxInfo();
+    if (BANCO.token && (Object.keys(BANCO.novos).length || Object.keys(BANCO.novosMes).length)){
+      var nn=Object.keys(BANCO.novos).length;
+      try{ var be=await bancoEnviar(function(t){ prog(null, t); }); note('info','Banco compartilhado', nn+' relatório(s) novos enviados ao banco'+(be.falhas.length?'; ficaram para a próxima: '+be.falhas.join(', '):'')+'.'); }
+      catch(e){ note('warn','Banco compartilhado','Não consegui enviar os relatórios novos ('+e.message+'); ficam guardados aqui e vão na próxima auditoria.'); }
+    }
     var parado=state.stop, fx=faixa(), foraFaixa=0;
     if (fx) reports.forEach(function(r){ var d={}; for (var k in r.data){ if (+k>=fx.a && +k<=fx.b) d[k]=r.data[k]; else foraFaixa++; } r.data=d; });
     if (fx) ccReps.forEach(function(r){ var d={}; for (var k in r.cc){ if (+k>=fx.a && +k<=fx.b) d[k]=r.cc[k]; } r.cc=d; });
@@ -1888,6 +1990,7 @@ window.AudApp = {
   periodo: function(ini, fim){ $('ini').value=ini; $('fim').value=fim; check(); },
   rodar: async function(){ check(); if ($('run').disabled) return $('status').textContent; await run(); return state.out ? null : ($('status').textContent || 'não gerou a planilha'); },
   parar: function(){ state.stop=true; },
+  bancoToken: function(t){ BANCO.token=t||null; bancoInfo(); },
   ccStatus: function(){ return state.ccStatus; },
   prontidao: async function(){ var ext=!!extFaturas(), sist=null; if (ext){ var r=await pedirExt('status'); sist=r&&r.sistemas||null; ccSist=sist; } return { z:!!state.root, ext:ext, sist:sist, cc:$('ccSistema').checked }; }
 };
@@ -1940,6 +2043,7 @@ $('lgOut').addEventListener('click', function(){ if (window.PLAT) return PLAT.sa
 function abrir(){
   $('login').hidden=true; $('app').hidden=false; $('userbar').hidden=false;
   $('lgWho').textContent='Conectado como '+sessao.nome;
+  try{ App.bancoToken(sessao.token); }catch(e){}
   irPara(location.hash.replace('#','')||'lista');
   carregarLista();
 }
