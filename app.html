@@ -671,6 +671,23 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
     }
   }
 
+  // apaga k linhas a partir de atRow e sobe o que está abaixo (como o Excel faz ao excluir linhas)
+  function deleteRows(sh, doc, atRow, k, tbl, tblDoc) {
+    for (var r = atRow; r < atRow + k; r++) { var row = sh.rows[r]; if (row) { row.parentNode.removeChild(row); delete sh.rows[r]; } }
+    var keys = Object.keys(sh.rows).map(Number).filter(function (r) { return r >= atRow + k; }).sort(function (a, b) { return a - b; });
+    keys.forEach(function (r) {
+      var row = sh.rows[r]; delete sh.rows[r]; row.setAttribute('r', r - k); sh.rows[r - k] = row;
+      elKids(row, 'c').forEach(function (ce) { var p = splitRef(ce.getAttribute('r')); ce.setAttribute('r', colLet(p.c) + (r - k)); });
+    });
+    Array.prototype.forEach.call(doc.getElementsByTagName('f'), function (f) { if (f.textContent) f.textContent = shiftRowsFrom(f.textContent, atRow + k, -k); });
+    ['conditionalFormatting', 'dataValidation', 'selection'].forEach(function (tag) { Array.prototype.forEach.call(doc.getElementsByTagName(tag), function (e) { if (e.getAttribute('sqref')) e.setAttribute('sqref', shiftSqref(e.getAttribute('sqref'), atRow + k, -k)); }); });
+    ['mergeCell', 'hyperlink'].forEach(function (tag) { Array.prototype.forEach.call(doc.getElementsByTagName(tag), function (e) { if (e.getAttribute('ref')) e.setAttribute('ref', shiftSqref(e.getAttribute('ref'), atRow + k, -k)); }); });
+    Array.prototype.forEach.call(doc.getElementsByTagName('formula'), function (f) { f.textContent = shiftRowsFrom(f.textContent, atRow + k, -k); });
+    var tr = parseRange(tbl.getAttribute('ref')); tbl.setAttribute('ref', rangeStr(tr.c1, tr.r1, tr.c2, tr.r2 - k));
+    var af = first(tblDoc, 'autoFilter'); if (af) { var ar = parseRange(af.getAttribute('ref')); af.setAttribute('ref', rangeStr(ar.c1, ar.r1, ar.c2, Math.max(ar.r1 + 1, ar.r2 - k))); }
+    var dim = first(doc, 'dimension'); if (dim) { var dr = parseRange(dim.getAttribute('ref')); dim.setAttribute('ref', rangeStr(dr.c1, dr.r1, dr.c2, Math.max(dr.r1, dr.r2 - k))); }
+  }
+
   function isDateFmt(id, code) {
     if ((id >= 14 && id <= 17) || id === 22) return true;
     if (!code) return false;
@@ -841,6 +858,17 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
         if (ex2[i] == null) continue;
         if (i >= n || ex2[i] !== months[i]) throw new Error('A aba de saldo ("' + s2.name + '") tem o mês ' + label(ex2[i]) + ' na linha ' + (firstData2 + i) + ', fora da sequência mês a mês (esperado ' + (i < n ? label(months[i]) : 'nenhum') + '). Confira se há mês repetido ou pulado nessa aba.');
       }
+    }
+
+    // linhas sobrando na aba de saldo (a modelo tem mais linhas que meses): saem, nas duas abas, para não ficar linha vazia com contorno
+    var sobra = (lastData2 - firstData2 + 1) - n;
+    if (sobra > 0) {
+      var livres = true;
+      for (var rr = firstData2 + n; rr <= lastData2 && livres; rr++) {
+        if (cellValue(sh2.cell(cMes, rr, false), sst) != null) livres = false;
+        [cCons, cComp].forEach(function (cc0) { var ce = cc0 >= 0 ? sh2.cell(cc0, rr, false) : null; if (ce && !hasFormula(ce) && typeof cellValue(ce, sst) === 'number') livres = false; });
+      }
+      if (livres) { deleteRows(sh2, d2, firstData2 + n, sobra, t2, t2Doc); lastData2 -= sobra; r2 = parseRange(t2.getAttribute('ref')); }
     }
 
     // ---- escrita da aba 1
@@ -1608,22 +1636,71 @@ $('ccExtSalvar').addEventListener('click', function(){ var m=$('ccExtSalvarMsg')
 var MES_NOME={ janeiro:1, fevereiro:2, marco:3, abril:4, maio:5, junho:6, julho:7, agosto:8, setembro:9, outubro:10, novembro:11, dezembro:12 };
 function chaveRef(ref){ var m=String(ref||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/([a-z]+)\s*(?:de\s*)?\/?\s*(\d{4})/); if (!m || !MES_NOME[m[1]]) return null; return (+m[2])*12+MES_NOME[m[1]]-1; }
 // uma fatura por mês: a que não foi cancelada (se houver mais de uma, a mais nova); se só houver canceladas, a mais nova delas
-function consCompDoSistema(faturas, fx){
-  var porMes={}, avisos=[], semEsp=[], soCanc=[], comIsenta=[];
-  (faturas||[]).forEach(function(f){ var k=chaveRef(f.ref); if (k==null || f.erro) return; if (fx && (k<fx.a || k>fx.b)) return; (porMes[k]=porMes[k]||[]).push(f); });
-  var cc={};
-  Object.keys(porMes).forEach(function(k){
-    var fs=porMes[k].sort(function(a,b){ return (+b.id)-(+a.id); }), boas=fs.filter(function(f){ return !/^CL|cancel/i.test(f.status||''); }), f=(boas[0]||fs[0]);
-    if (!boas.length) soCanc.push(A.label(+k));
-    var comp=(f.injetada||0)+(f.adicional||0), cons=f.consumo;
-    if (cons==null){ cons=comp+Math.max(0, f.distribuidora||0)+(f.isenta||0); semEsp.push(A.label(+k)); }
-    if (f.isenta) comIsenta.push(A.label(+k)+' ('+f.isenta+' kWh)');
-    cc[k]=[Math.round(cons*100)/100, Math.round(comp*100)/100];
+function consCompDoSistema(faturas, fx, injKeys){
+  var porMes={}, cc={}, det=[], desl=[], R=function(x){ return Math.round(x*100)/100; };
+  function add(k, tipo, txt){ det.push({ k:k, mes:k==null?'':A.label(+k), tipo:tipo, txt:txt }); }
+  (faturas||[]).forEach(function(f){
+    var k=chaveRef(f.ref);
+    if (k==null){ add(null,'Sem informação','Fatura '+f.id+' sem mês de referência legível ("'+(f.ref||'')+'"); ficou de fora.'); return; }
+    if (fx && (k<fx.a || k>fx.b)) return;
+    if (f.erro){ add(k,'Sem informação','Fatura '+f.id+': o sistema deu erro ao abrir o detalhe ('+f.erro+'); ficou de fora.'); return; }
+    (porMes[k]=porMes[k]||[]).push(f);
   });
-  if (semEsp.length) avisos.push('Sem espelho da conta Cemig no sistema em '+semEsp.join(', ')+': o consumo foi calculado como injetada + adicional + energia da distribuidora. Confira esses meses.');
-  if (soCanc.length) avisos.push('Só havia fatura cancelada em '+soCanc.join(', ')+'; usei a mais nova delas.');
-  if (comIsenta.length) avisos.push('Energia isenta (entra no consumo, não na compensação) em '+comIsenta.join(', ')+'.');
-  return { cc:cc, avisos:avisos, meses:Object.keys(cc).length };
+  Object.keys(porMes).forEach(function(k){
+    k=+k;
+    var fs=porMes[k].sort(function(a,b){ return (+b.id)-(+a.id); }), boas=fs.filter(function(f){ return !/^CL|cancel/i.test(f.status||''); }), f=(boas[0]||fs[0]);
+    if (boas.length>1) add(k,'Fatura duplicada', boas.length+' faturas não canceladas no mesmo mês (Ids '+boas.map(function(x){ return x.id; }).join(', ')+'); usei a mais nova ('+f.id+'). Confira se é refaturamento.');
+    if (!boas.length) add(k,'Só fatura cancelada', (fs.length>1?fs.length+' faturas, todas canceladas (Ids '+fs.map(function(x){ return x.id; }).join(', ')+'); ':'Fatura '+f.id+' cancelada; ')+'usei a mais nova. Confira (custo de disponibilidade ou cliente saindo).');
+    var inj=f.injetada, adi=f.adicional, dist=f.distribuidora;
+    if (inj==null) add(k,'Sem informação','Fatura '+f.id+': não achei a Energia Injetada no detalhe; compensação ficou só com a adicional.');
+    var comp=(inj||0)+(adi||0), cons=f.consumo;
+    if (cons==null){
+      cons=comp+Math.max(0, dist||0)+(f.isenta||0);
+      add(k,'Sem informação', f.semEspelho?'Sem espelho da conta Cemig no sistema (fatura '+f.id+'): consumo calculado como injetada + adicional + distribuidora = '+R(cons)+' kWh.':'Não consegui ler o consumo no espelho da Cemig (fatura '+f.id+(f.erroEspelho?': '+f.erroEspelho:'')+'): consumo calculado = '+R(cons)+' kWh.');
+    } else {
+      var soma=comp+Math.max(0,dist||0)+(f.isenta||0);
+      if (dist!=null && Math.abs(soma-cons)>1) add(k,'Inconsistência','Consumo da conta Cemig ('+R(cons)+' kWh) diferente de injetada + adicional + distribuidora + isenta ('+R(soma)+' kWh) na fatura '+f.id+'.');
+      if (comp>cons+0.5) add(k,'Inconsistência','Compensação ('+R(comp)+' kWh) maior que o consumo ('+R(cons)+' kWh) na fatura '+f.id+'.');
+      if (f.compensadaCemig && Math.abs(f.compensadaCemig-comp)>1) add(k,'Inconsistência','Energia compensada no espelho da Cemig ('+R(f.compensadaCemig)+' kWh) diferente da injetada + adicional no sistema ('+R(comp)+' kWh), fatura '+f.id+'.');
+      if (f.refCemig){ var kc=chaveRef(f.refCemig.replace(/^([A-Z]{3})\//, function(m,a){ return ({JAN:'janeiro',FEV:'fevereiro',MAR:'marco',ABR:'abril',MAI:'maio',JUN:'junho',JUL:'julho',AGO:'agosto',SET:'setembro',OUT:'outubro',NOV:'novembro',DEZ:'dezembro'})[a]+' '; }));
+        if (kc!=null) desl.push({ k:k, d:kc-k, f:f }); }
+    }
+    if (dist!=null && dist<0) add(k,'Inconsistência','Energia Distribuidora negativa ('+dist+') na fatura '+f.id+'.');
+    if (f.isenta) add(k,'Energia isenta', R(f.isenta)+' kWh de energia isenta (do cliente): entrou no consumo, não na compensação.');
+    cc[k]=[R(cons), R(comp)];
+  });
+  // mês do espelho da Cemig x mês da fatura: o normal é ser sempre o mesmo deslocamento; avisa os meses fora do padrão
+  if (desl.length){
+    var cont={}, moda=0, mx=-1; desl.forEach(function(x){ cont[x.d]=(cont[x.d]||0)+1; }); Object.keys(cont).forEach(function(d){ if (cont[d]>mx){ mx=cont[d]; moda=+d; } });
+    if (moda!==0) add(null,'Inconsistência','Na maioria das faturas o espelho da Cemig é de '+Math.abs(moda)+' mês(es) '+(moda>0?'depois':'antes')+' do mês da fatura. Usei o mês da fatura (Referente), como combinado.');
+    desl.forEach(function(x){ if (x.d!==moda) add(x.k,'Inconsistência','O espelho da Cemig da fatura '+x.f.id+' é de '+x.f.refCemig+', fora do padrão das outras faturas (fatura de '+A.label(x.k)+').'); });
+  }
+  // meses com injeção e sem fatura no sistema
+  (injKeys||[]).forEach(function(k){ if (fx && (k<fx.a || k>fx.b)) return; if (!cc[k] && !det.some(function(d){ return d.k===k && d.tipo==='Sem informação'; })) add(k,'Sem fatura','Há injeção neste mês, mas não achei fatura no sistema: consumo e compensação ficaram em branco.'); });
+  det.sort(function(a,b){ return (a.k==null?-1:a.k)-(b.k==null?-1:b.k); });
+  // resumo por tipo para os avisos da tela
+  var tipos={}; det.forEach(function(d){ (tipos[d.tipo]=tipos[d.tipo]||[]).push(d); });
+  var avisos=Object.keys(tipos).map(function(t){ var l=tipos[t], ms=l.map(function(d){ return d.mes; }).filter(function(m,i,a){ return m && a.indexOf(m)===i; });
+    return t+': '+l.length+(ms.length?' ('+ms.slice(0,8).join(', ')+(ms.length>8?'…':'')+')':'')+'. '+(l.length===1?l[0].txt:'Detalhes na aba "Avisos das faturas" da planilha.'); });
+  return { cc:cc, avisos:avisos, det:det, meses:Object.keys(cc).length };
+}
+
+/* acrescenta a aba "Avisos das faturas" na planilha (tabela simples: Mês, Tipo, O que conferir) */
+async function abaAvisos(bytes, det){
+  if (!det || !det.length) return bytes;
+  var zip=await JSZip.loadAsync(bytes), wbx=await zip.file('xl/workbook.xml').async('string'), rels=await zip.file('xl/_rels/workbook.xml.rels').async('string'), ct=await zip.file('[Content_Types].xml').async('string');
+  var n=1; while (zip.file('xl/worksheets/sheet'+n+'.xml')) n++;
+  var rid='rIdAvisos', sid=Math.max.apply(null, (wbx.match(/sheetId="(\d+)"/g)||['sheetId="0"']).map(function(x){ return +x.replace(/\D/g,''); }))+1;
+  function x(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function c(ref, t){ return '<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+x(t)+'</t></is></c>'; }
+  var linhas=[['Mês','Tipo','O que conferir']].concat(det.map(function(d){ return [d.mes, d.tipo, d.txt]; }));
+  var rows=linhas.map(function(l,i){ var r=i+1; return '<row r="'+r+'">'+c('A'+r,l[0])+c('B'+r,l[1])+c('C'+r,l[2])+'</row>'; }).join('');
+  var sh='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="22" customWidth="1"/><col min="3" max="3" width="110" customWidth="1"/></cols><sheetData>'+rows+'</sheetData><autoFilter ref="A1:C'+linhas.length+'"/></worksheet>';
+  zip.file('xl/worksheets/sheet'+n+'.xml', sh);
+  zip.file('xl/_rels/workbook.xml.rels', rels.replace('</Relationships>','<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+n+'.xml"/></Relationships>'));
+  zip.file('[Content_Types].xml', ct.replace('</Types>','<Override PartName="/xl/worksheets/sheet'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
+  zip.file('xl/workbook.xml', wbx.replace('</sheets>','<sheet name="Avisos das faturas" sheetId="'+sid+'" r:id="'+rid+'"/></sheets>'));
+  return new Uint8Array(await zip.generateAsync({ type:'uint8array', compression:'DEFLATE' }));
 }
 
 async function run(){
@@ -1691,7 +1768,7 @@ async function run(){
       if (!c){ consComp[k]=[u[k][0],null]; continue; }
       if (Math.abs(c[0]-u[k][0])>0.01) ccDiv.push(A.label(+k));
       c[0]=Math.max(c[0],u[k][0]); } });
-    consComp={}; ccDiv=[]; state.ccStatus=null;
+    consComp={}; ccDiv=[]; state.ccStatus=null; state.ccDet=null;
     if ($('ccSistema').checked){
       if (!extFaturas()){ state.ccStatus='A extensão de faturas não está instalada neste Chrome.'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção. Veja o passo 3 para instalar.'); }
       else {
@@ -1699,7 +1776,8 @@ async function run(){
         var rf=await pedirFaturas(state.emp, code);
         if (!rf.ok){ state.ccStatus=rf.erro||'erro na extensão'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção.'); }
         else {
-          var cx=consCompDoSistema(rf.faturas, fx); consComp=cx.cc; state.ccStatus='ok'; state.ccMeses=cx.meses;
+          var injK={}; usinas.forEach(function(u){ Object.keys(u.data).forEach(function(k){ if (u.data[k]) injK[k]=1; }); });
+          var cx=consCompDoSistema(rf.faturas, fx, Object.keys(injK).map(Number)); consComp=cx.cc; state.ccStatus='ok'; state.ccMeses=cx.meses; state.ccDet=cx.det;
           note('info','Consumo e Compensação', (rf.faturas||[]).length+' fatura(s) lidas no sistema da '+state.emp+' em '+Math.round((rf.ms||0)/1000)+' s; '+cx.meses+' mês(es) preenchidos: COMPENSAÇÃO = injetada + adicional, CONSUMO = consumo total da conta Cemig, no mês do "Referente" da fatura. Valores que já estavam na planilha são mantidos.');
           cx.avisos.forEach(function(a){ note('warn','Consumo e Compensação', a); });
         }
@@ -1741,6 +1819,7 @@ async function run(){
       state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{},
         usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
     }
+    if (state.ccStatus==='ok' && state.ccDet && state.ccDet.length){ out.bytes=await abaAvisos(out.bytes, state.ccDet); if (state.outInj) state.outInj.bytes=await abaAvisos(state.outInj.bytes, state.ccDet); }
     renderTable(out.columns.map(function(c){ return c.name; }), out.preview);
     var vazios=out.preview.filter(function(r){ return !r.sum; }).length;
     $('resSub').textContent = out.preview.length+' meses ('+out.preview[0].label+' a '+out.preview[out.preview.length-1].label+'), '+out.columns.length+' usina(s), empresa '+state.emp+'.'+(vazios?' '+vazios+' mês(es) sem injeção ficam com 0.':'');

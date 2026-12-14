@@ -100,6 +100,16 @@ dl dd{margin:4px 0 0 0;color:var(--sub)}
 <ul>
   <li>Se houver <b>mais de uma fatura no mesmo mês</b>, vale a que <b>não foi cancelada</b> (a mais nova). Se só houver canceladas, vale a mais nova delas.</li>
   <li>Valores que <b>já estavam na planilha</b> (quando a auditoria parte de uma planilha salva) <b>não são trocados</b>; a plataforma avisa se forem diferentes.</li>
+  <li>A planilha termina <b>no último mês do período</b>: não sobram linhas vazias com contorno no fim das tabelas.</li>
+  <li>Quando algo precisa de conferência, a plataforma avisa na tela e a planilha ganha a aba <b>Avisos das faturas</b> (mês, tipo e o que conferir):
+    <ul>
+      <li><b>Fatura duplicada</b>: duas ou mais faturas não canceladas no mesmo mês (diz qual foi usada);</li>
+      <li><b>Só fatura cancelada</b>: no mês só havia fatura cancelada;</li>
+      <li><b>Sem informação</b>: fatura sem espelho da Cemig, sem Energia Injetada, ou que deu erro ao abrir;</li>
+      <li><b>Sem fatura</b>: mês com injeção e nenhuma fatura no sistema (consumo e compensação ficam em branco);</li>
+      <li><b>Inconsistência</b>: consumo diferente da soma das partes, compensação maior que o consumo, compensada na Cemig diferente da do sistema, distribuidora negativa, espelho de outro mês;</li>
+      <li><b>Energia isenta</b>: meses em que a energia do cliente entrou no consumo.</li>
+    </ul></li>
   <li>A extensão <b>só lê</b>. Ela não clica em botões que alteram o sistema, não gera boleto, não envia e-mail nem WhatsApp. Usa o login que já está aberto no Chrome; ninguém digita senha nela.</li>
 </ul>
 
