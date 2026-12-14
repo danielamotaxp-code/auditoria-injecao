@@ -804,6 +804,11 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
     if (iMes < 0 || iInj < 0 || iComp < 0 || iSaldo < 0) throw new Error('A aba de saldo não tem as colunas esperadas (MÊS, Injeção, COMPENSAÇÃO, SALDO). Encontrei: ' + names2.join(', '));
     var cMes = c2s + iMes, cInj = c2s + iInj, cComp = c2s + iComp, cSaldo = c2s + iSaldo, cCons = iCons >= 0 ? c2s + iCons : -1;
     var cTar = idx2(/^tarifa/), cVal = idx2(/^valor original/); if (cTar >= 0) cTar += c2s; if (cVal >= 0) cVal += c2s;
+    // colunas de cobrança (só a auditoria de inadimplentes usa): estilo tirado da última linha da modelo, que tem todas preenchidas
+    var cob = opts.cobranca || null, cobC = {};
+    [['venc', /^vencimento/], ['dias', /^dias/], ['st', /^status/], ['multa', /^multa/], ['juros', /^juros/], ['total', /^total$/]].forEach(function (q) { var i = idx2(q[1]); cobC[q[0]] = i >= 0 ? c2s + i : -1; });
+    cobC.tar = cTar; cobC.val = cVal;
+    var cobSt = {}; Object.keys(cobC).forEach(function (q) { cobSt[q] = cobC[q] >= 0 ? sh2.style(cobC[q], lastData2) : null; });
     var ex2 = [];
     for (var r = firstData2; r <= lastData2; r++) {
       var mv2 = cellValue(sh2.cell(cMes, r, false), sst), key2 = null;
@@ -1015,14 +1020,34 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
         var ce = sh2.cell(cq, r, false); if (ce && hasFormula(ce)) setEmpty(sh2, cq, r, ce.getAttribute('s'));
       });
       // modelo da plataforma: TARIFA e VALOR ORIGINAL vinham com números de outro cliente; ficam em branco / fórmula padrão
-      if (opts.modelo && ii < n) {
+      if (opts.modelo && !cob && ii < n) {
         if (cTar >= 0) { var ct = sh2.cell(cTar, r, false); if (ct) setEmpty(sh2, cTar, r, ct.getAttribute('s')); }
         if (cVal >= 0 && cTar >= 0) setFormula(sh2, cVal, r, colLet(cComp) + r + '*' + colLet(cTar) + r + '*0.75', sh2.style(cVal, r));
+      }
+      if (cob && ii < n) {
+        var cb = cob[months[ii]] || null, L = function (q) { return colLet(cobC[q]) + r; }, ok = function (q) { return cobC[q] >= 0; };
+        if (ok('venc')) setFormula(sh2, cobC.venc, r, 'DATE(YEAR(' + colLet(cMes) + r + '),MONTH(' + colLet(cMes) + r + ')+1,17)', cobSt.venc);
+        if (ok('st')) { if (cb && cb.st) setStr(sh2, cobC.st, r, sstAdd(cb.st), cobSt.st); else setEmpty(sh2, cobC.st, r, cobSt.st); }
+        var cobra = cb && cb.st === 'VC';
+        if (ok('val')) { if (cobra && cb.valor != null) setNum(sh2, cobC.val, r, cb.valor, cobSt.val); else if (cb && cb.st && cb.st !== 'VC') setNum(sh2, cobC.val, r, 0, cobSt.val); else setEmpty(sh2, cobC.val, r, cobSt.val); }
+        if (ok('tar')) { if (cobra && ok('val')) setFormula(sh2, cobC.tar, r, 'IFERROR(' + L('val') + '/' + colLet(cComp) + r + '/0.75,"")', cobSt.tar); else setEmpty(sh2, cobC.tar, r, cobSt.tar); }
+        if (ok('dias') && ok('venc')) setFormula(sh2, cobC.dias, r, 'TODAY()-' + L('venc'), cobSt.dias);
+        if (ok('multa') && ok('val')) setFormula(sh2, cobC.multa, r, 'N(' + L('val') + ')*2%', cobSt.multa);
+        if (ok('juros') && ok('val') && ok('dias')) setFormula(sh2, cobC.juros, r, '((1+1%)^(' + L('dias') + '/30)-1)*N(' + L('val') + ')', cobSt.juros);
+        if (ok('total') && ok('val') && ok('multa') && ok('juros')) setFormula(sh2, cobC.total, r, 'N(' + L('val') + ')+' + L('multa') + '+' + L('juros'), cobSt.total);
       }
       var sInj = sh2.style(cInj, r), sSal = sh2.style(cSaldo, r);
       setFormula(sh2, cInj, r, alinhado ? (T1 + '[[#This Row],[' + esc(somaHeader) + ']]') : ("'" + sheet1Name + "'!" + somaLet + (hr1 + 1 + ii)), sInj);
       var E = colLet(cInj), F = colLet(cComp), G = colLet(cSaldo);
       setFormula(sh2, cSaldo, r, ii === 0 ? (E + r + '-' + F + r) : (E + r + '-' + F + r + '+' + G + (r - 1)), sSal);
+    }
+    if (cob) {
+      var colsE2 = first(d2, 'cols');
+      if (colsE2) elKids(colsE2, 'col').forEach(function (e) {
+        var a = +e.getAttribute('min'), b = +e.getAttribute('max');
+        var mostra = Object.keys(cobC).some(function (q) { return cobC[q] >= a && cobC[q] <= b; });
+        if (mostra) e.removeAttribute('hidden');
+      });
     }
     // linha de totais: SOMA cobrindo exatamente as linhas de meses
     for (r = lastData2 + 1; r <= lastData2 + t2Tot; r++) { var trw = sh2.rows[r]; if (!trw) continue;
@@ -1746,7 +1771,7 @@ var MES_NOME={ janeiro:1, fevereiro:2, marco:3, abril:4, maio:5, junho:6, julho:
 function chaveRef(ref){ var m=String(ref||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/([a-z]+)\s*(?:de\s*)?\/?\s*(\d{4})/); if (!m || !MES_NOME[m[1]]) return null; return (+m[2])*12+MES_NOME[m[1]]-1; }
 // uma fatura por mês: a que não foi cancelada (se houver mais de uma, a mais nova); se só houver canceladas, a mais nova delas
 function consCompDoSistema(faturas, fx, injKeys){
-  var porMes={}, cc={}, det=[], desl=[], R=function(x){ return Math.round(x*100)/100; };
+  var porMes={}, cc={}, cob={}, det=[], desl=[], R=function(x){ return Math.round(x*100)/100; };
   function add(k, tipo, txt){ det.push({ k:k, mes:k==null?'':A.label(+k), tipo:tipo, txt:txt }); }
   (faturas||[]).forEach(function(f){
     var k=chaveRef(f.ref);
@@ -1777,6 +1802,17 @@ function consCompDoSistema(faturas, fx, injKeys){
     if (dist!=null && dist<0) add(k,'Inconsistência','Energia Distribuidora negativa ('+dist+') na fatura '+f.id+'.');
     if (f.isenta) add(k,'Energia isenta', R(f.isenta)+' kWh de energia isenta (do cliente): entrou no consumo, não na compensação.');
     cc[k]=[R(cons), R(comp)];
+    // cobrança (auditoria de inadimplentes): situação e valor da fatura usada no mês
+    var sit=String(f.situacao||f.status||''), stc=null, venc=new Date(Math.floor((k+1)/12), (k+1)%12, 17);
+    if (/quitad|zerad|^pg|pag[ao]$/i.test(sit)) stc='QT';
+    else if (/vencid|^vc/i.test(sit)) stc='VC';
+    else if (/aguard/i.test(sit)) stc = venc < new Date() ? 'VC' : 'AV';
+    else if (/cancel|^cl/i.test(sit)) stc='CL';
+    cob[k]={ valor:f.valor, st:stc, sit:sit, id:f.id };
+    if (!stc) add(k,'Cobrança','Fatura '+f.id+' com situação "'+(sit||'sem situação')+'": não sei se foi paga; STATUS e VALOR ficaram em branco.');
+    else if (stc==='AV') add(k,'Cobrança','Fatura '+f.id+' aguardando pagamento e ainda no prazo (vence 17/'+String(venc.getMonth()+1).padStart(2,'0')+'/'+venc.getFullYear()+'): STATUS AV, não entra no total.');
+    else if (stc==='CL') add(k,'Cobrança','Só fatura cancelada neste mês: STATUS CL, não entra no total.');
+    else if (stc==='VC' && f.valor==null) add(k,'Cobrança','Fatura '+f.id+' vencida, mas não consegui ler o valor: VALOR ORIGINAL em branco.');
   });
   // mês do espelho da Cemig x mês da fatura: o normal é ser sempre o mesmo deslocamento; avisa os meses fora do padrão
   if (desl.length){
@@ -1791,7 +1827,7 @@ function consCompDoSistema(faturas, fx, injKeys){
   var tipos={}; det.forEach(function(d){ (tipos[d.tipo]=tipos[d.tipo]||[]).push(d); });
   var avisos=Object.keys(tipos).map(function(t){ var l=tipos[t], ms=l.map(function(d){ return d.mes; }).filter(function(m,i,a){ return m && a.indexOf(m)===i; });
     return t+': '+l.length+(ms.length?' ('+ms.slice(0,8).join(', ')+(ms.length>8?'…':'')+')':'')+'. '+(l.length===1?l[0].txt:'Detalhes na aba "Avisos das faturas" da planilha.'); });
-  return { cc:cc, avisos:avisos, det:det, meses:Object.keys(cc).length };
+  return { cc:cc, cob:cob, avisos:avisos, det:det, meses:Object.keys(cc).length };
 }
 
 /* acrescenta a aba "Avisos das faturas" na planilha (tabela simples: Mês, Tipo, O que conferir) */
@@ -1884,7 +1920,7 @@ async function run(){
       if (!c){ consComp[k]=[u[k][0],null]; continue; }
       if (Math.abs(c[0]-u[k][0])>0.01) ccDiv.push(A.label(+k));
       c[0]=Math.max(c[0],u[k][0]); } });
-    consComp={}; ccDiv=[]; state.ccStatus=null; state.ccDet=null;
+    consComp={}; ccDiv=[]; state.ccStatus=null; state.ccDet=null; state.cob=null;
     if ($('ccSistema').checked){
       if (!extFaturas()){ state.ccStatus='A extensão de faturas não está instalada neste Chrome.'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção. Veja o passo 3 para instalar.'); }
       else {
@@ -1893,7 +1929,8 @@ async function run(){
         if (!rf.ok){ state.ccStatus=rf.erro||'erro na extensão'; note('warn','Consumo e Compensação', state.ccStatus+' A planilha saiu só com a injeção.'); }
         else {
           var injK={}; usinas.forEach(function(u){ Object.keys(u.data).forEach(function(k){ if (u.data[k]) injK[k]=1; }); });
-          var cx=consCompDoSistema(rf.faturas, fx, Object.keys(injK).map(Number)); consComp=cx.cc; state.ccStatus='ok'; state.ccMeses=cx.meses; state.ccDet=cx.det;
+          var cx=consCompDoSistema(rf.faturas, fx, Object.keys(injK).map(Number));
+          if (state.tipo!=='inadimplentes'){ cx.det=cx.det.filter(function(d){ return d.tipo!=='Cobrança'; }); cx.avisos=cx.avisos.filter(function(a){ return a.indexOf('Cobrança:')!==0; }); } consComp=cx.cc; state.ccStatus='ok'; state.ccMeses=cx.meses; state.ccDet=cx.det; state.cob = state.tipo==='inadimplentes' ? cx.cob : null;
           note('info','Consumo e Compensação', (rf.faturas||[]).length+' fatura(s) lidas no sistema da '+state.emp+' em '+Math.round((rf.ms||0)/1000)+' s; '+cx.meses+' mês(es) preenchidos: COMPENSAÇÃO = injetada + adicional, CONSUMO = consumo total da conta Cemig, no mês do "Referente" da fatura. Valores que já estavam na planilha são mantidos.');
           cx.avisos.forEach(function(a){ note('warn','Consumo e Compensação', a); });
         }
@@ -1926,13 +1963,13 @@ async function run(){
     setStatus('Montando a planilha…');
     var tpl = ($('base-cliente').checked && state.xlsx) ? new Uint8Array(await state.xlsx.arrayBuffer()) : Uint8Array.from(atob(MODEL_B64), function(c){ return c.charCodeAt(0); });
     if (ccDiv.length) note('warn','Consumo','Em '+ccDiv.filter(function(x,i){ return ccDiv.indexOf(x)===i; }).join(', ')+' os relatórios de usinas diferentes trazem consumos diferentes. Usei o maior; confira esses meses.');
-    var out = await A.buildWorkbook({ template:tpl, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:consComp,
+    var out = await A.buildWorkbook({ template:tpl, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:consComp, cobranca:state.cob,
       usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
     state.out=out; state.lastKey=out.months[out.months.length-1]; state.outInj=null;
     // segunda versão, só com a injeção (consumo e compensação em branco), quando a completa trouxe dados do sistema
     if (state.ccStatus==='ok' && Object.keys(consComp).length){
       var tplInj = ($('base-cliente').checked && state.xlsx) ? new Uint8Array(await state.xlsx.arrayBuffer()) : Uint8Array.from(atob(MODEL_B64), function(c){ return c.charCodeAt(0); });
-      state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{},
+      state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{}, cobranca:state.cob,
         usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
     }
     if (state.ccStatus==='ok' && state.ccDet && state.ccDet.length){ out.bytes=await abaAvisos(out.bytes, state.ccDet); if (state.outInj) state.outInj.bytes=await abaAvisos(state.outInj.bytes, state.ccDet); }
@@ -1975,6 +2012,7 @@ $('dlInj').addEventListener('click', function(){
 /* ---------- ligação com a lista de auditorias ---------- */
 window.AudApp = {
   preencher: function(o){
+    state.tipo=o.tipo||null;
     $('codigo').value=o.instalacao||''; $('cliente').value=o.nome||''; $('numero').value=o.numero||'';
     if (o.empresa){ setEmp(o.empresa==='SMARTBEN'?'SmartBen':'WeGen'); try{ mostrarExt(); }catch(e){} }
     var hj=new Date(); $('ini').value='2022-01'; $('fim').value=hj.getFullYear()+'-'+String(hj.getMonth()+1).padStart(2,'0'); state.exigePeriodo=true;
@@ -1983,7 +2021,7 @@ window.AudApp = {
     else { state.xlsx=null; $('xlsxInput').value=''; $('base-modelo').checked=true; $('clientRow').hidden=true; $('xlsxName').textContent='Nenhum arquivo escolhido'; }
     state.out=null; $('dlRow').hidden=true; $('notes').innerHTML=''; check();
   },
-  livre: function(){ state.exigePeriodo=false; $('perHint').textContent='Opcional. Com as datas, só as pastas desses meses são abertas e só esses períodos entram na planilha. Sem datas, procura em tudo.'; check(); },
+  livre: function(){ state.tipo=null; state.exigePeriodo=false; $('perHint').textContent='Opcional. Com as datas, só as pastas desses meses são abertas e só esses períodos entram na planilha. Sem datas, procura em tudo.'; check(); },
   out: function(){ return state.out; }, fileName: function(){ return fileName(); },
   outInj: function(){ return state.outInj; }, fileNameInj: function(){ return fileNameInj(); }, rodando: function(){ return state.running; },
   // usado pela fila: põe o período, confere se dá para rodar e roda; devolve null se gerou a planilha, ou o motivo de não ter gerado
@@ -2175,7 +2213,7 @@ async function fazer(x, botao, doZero){
     botao.disabled=false; botao.textContent='Refazer auditoria';
   }
   vinculo=x;
-  App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, arquivo:arq });
+  App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, tipo:x.tipo, arquivo:arq });
   mostrarVinculo();
   irPara('auditoria'); window.scrollTo(0,0);
 }
@@ -2271,7 +2309,7 @@ async function rodarFila(emp, tipo){
   irPara('auditoria'); window.scrollTo(0,0); filaPainel();
   for (var i=0; i<itens.length && !fila.parar; i++){
     var x=itens[i]; fila.atual=x.numero+'. '+x.nome+' ('+tipoNome(x.tipo)+', '+(x.empresa==='WEGEN'?'WeGen':'SmartBen')+')'; filaPainel();
-    vinculo=x; App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, arquivo:null }); mostrarVinculo();
+    vinculo=x; App.preencher({ instalacao:x.instalacao, nome:x.nome, numero:x.numero, empresa:x.empresa, tipo:x.tipo, arquivo:null }); mostrarVinculo();
     App.periodo(FILA_INI, FILA_FIM); salvando=null;
     var motivo=null;
     try{ motivo=await App.rodar(); }catch(e){ motivo=e.message||String(e); }
