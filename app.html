@@ -802,6 +802,7 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
     var iMes = idx2(/^mes$/), iCons = idx2(/^consumo/), iInj = idx2(/^injecao/), iComp = idx2(/^compensacao$/), iSaldo = idx2(/^saldo/);
     if (iMes < 0 || iInj < 0 || iComp < 0 || iSaldo < 0) throw new Error('A aba de saldo não tem as colunas esperadas (MÊS, Injeção, COMPENSAÇÃO, SALDO). Encontrei: ' + names2.join(', '));
     var cMes = c2s + iMes, cInj = c2s + iInj, cComp = c2s + iComp, cSaldo = c2s + iSaldo, cCons = iCons >= 0 ? c2s + iCons : -1;
+    var cTar = idx2(/^tarifa/), cVal = idx2(/^valor original/); if (cTar >= 0) cTar += c2s; if (cVal >= 0) cVal += c2s;
     var ex2 = [];
     for (var r = firstData2; r <= lastData2; r++) {
       var mv2 = cellValue(sh2.cell(cMes, r, false), sst), key2 = null;
@@ -1007,11 +1008,24 @@ ul.files .fn{flex:1 1 220px;overflow-wrap:anywhere;font-size:14px}
           else if (typeof atual === 'number' && Math.abs(atual - q[1]) > 0.01) ccDiff.push(q[2] + ' de ' + label(months[ii]) + ': planilha ' + atual + ', relatório ' + q[1]);
         });
       }
+      // consumo/compensação sem dado: fórmula que sobrou da modelo (ex.: CONSUMO-50) sai, para não distorcer o saldo
+      if (ii < n) [cCons, cComp].forEach(function (cq, qi) {
+        if (cq < 0 || (cc[months[ii]] && cc[months[ii]][qi] != null)) return;
+        var ce = sh2.cell(cq, r, false); if (ce && hasFormula(ce)) setEmpty(sh2, cq, r, ce.getAttribute('s'));
+      });
+      // modelo da plataforma: TARIFA e VALOR ORIGINAL vinham com números de outro cliente; ficam em branco / fórmula padrão
+      if (opts.modelo && ii < n) {
+        if (cTar >= 0) { var ct = sh2.cell(cTar, r, false); if (ct) setEmpty(sh2, cTar, r, ct.getAttribute('s')); }
+        if (cVal >= 0 && cTar >= 0) setFormula(sh2, cVal, r, colLet(cComp) + r + '*' + colLet(cTar) + r + '*0.75', sh2.style(cVal, r));
+      }
       var sInj = sh2.style(cInj, r), sSal = sh2.style(cSaldo, r);
       setFormula(sh2, cInj, r, alinhado ? (T1 + '[[#This Row],[' + esc(somaHeader) + ']]') : ("'" + sheet1Name + "'!" + somaLet + (hr1 + 1 + ii)), sInj);
       var E = colLet(cInj), F = colLet(cComp), G = colLet(cSaldo);
       setFormula(sh2, cSaldo, r, ii === 0 ? (E + r + '-' + F + r) : (E + r + '-' + F + r + '+' + G + (r - 1)), sSal);
     }
+    // linha de totais: SOMA cobrindo exatamente as linhas de meses
+    for (r = lastData2 + 1; r <= lastData2 + t2Tot; r++) { var trw = sh2.rows[r]; if (!trw) continue;
+      elKids(trw, 'c').forEach(function (ce) { var f = first(ce, 'f'); if (f) f.textContent = f.textContent.replace(/SUM\(\$?([A-Z]{1,3})\$?\d+:\$?([A-Z]{1,3})\$?\d+\)/g, function (m0, a, b) { return 'SUM(' + a + firstData2 + ':' + b + lastData2 + ')'; }); }); }
     // coluna de injeção: sem fórmula calculada da tabela (passa a ser referência direta)
     var injTc = t2Cols[iInj], cfi = first(injTc, 'calculatedColumnFormula');
     if (alinhado) { if (!cfi) { cfi = t2Doc.createElementNS(NS, 'calculatedColumnFormula'); injTc.appendChild(cfi); } cfi.textContent = T1 + '[[#This Row],[' + esc(somaHeader) + ']]'; }
@@ -1810,13 +1824,13 @@ async function run(){
     setStatus('Montando a planilha…');
     var tpl = ($('base-cliente').checked && state.xlsx) ? new Uint8Array(await state.xlsx.arrayBuffer()) : Uint8Array.from(atob(MODEL_B64), function(c){ return c.charCodeAt(0); });
     if (ccDiv.length) note('warn','Consumo','Em '+ccDiv.filter(function(x,i){ return ccDiv.indexOf(x)===i; }).join(', ')+' os relatórios de usinas diferentes trazem consumos diferentes. Usei o maior; confira esses meses.');
-    var out = await A.buildWorkbook({ template:tpl, company:state.emp, code:code, renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:consComp,
+    var out = await A.buildWorkbook({ template:tpl, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:consComp,
       usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
     state.out=out; state.lastKey=out.months[out.months.length-1]; state.outInj=null;
     // segunda versão, só com a injeção (consumo e compensação em branco), quando a completa trouxe dados do sistema
     if (state.ccStatus==='ok' && Object.keys(consComp).length){
       var tplInj = ($('base-cliente').checked && state.xlsx) ? new Uint8Array(await state.xlsx.arrayBuffer()) : Uint8Array.from(atob(MODEL_B64), function(c){ return c.charCodeAt(0); });
-      state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{},
+      state.outInj = await A.buildWorkbook({ template:tplInj, company:state.emp, code:code, modelo: !($('base-cliente').checked && state.xlsx), renameSaldoSheet: !($('base-cliente').checked && state.xlsx), consComp:{},
         usinas: usinas.map(function(u){ return { name:u.name, code:u.code, data:u.data }; }) });
     }
     if (state.ccStatus==='ok' && state.ccDet && state.ccDet.length){ out.bytes=await abaAvisos(out.bytes, state.ccDet); if (state.outInj) state.outInj.bytes=await abaAvisos(state.outInj.bytes, state.ccDet); }
